@@ -26,8 +26,7 @@ create function private.v2_cart() returns jsonb language plpgsql security define
 declare u uuid:=auth.uid(); rev bigint;
 begin
  if u is null or private.account_role() is distinct from 'customer' then raise exception 'Customer account required';end if;
- select revision into rev from private.v2_carts where customer_id=u;
- return jsonb_build_object('revision',coalesce(rev,0),'lines',coalesce((select jsonb_agg(jsonb_build_object('lot_id',l.id,'crop',l.crop,'seller_name',s.display_name,'quantity_kg',c.quantity_kg,'quoted_price',c.quoted_price,'current_price',l.price_paise_per_kg,'available_kg',l.available_kg,'published',l.published) order by l.id) from private.v2_cart_lines c join private.v2_lots l on l.id=c.lot_id join private.v2_sellers s on s.id=l.seller_id where c.customer_id=u),'[]'::jsonb));
+ return jsonb_build_object('revision',coalesce((select revision from private.v2_carts where customer_id=u),0),'lines',coalesce((select jsonb_agg(jsonb_build_object('lot_id',l.id,'crop',l.crop,'seller_name',s.display_name,'quantity_kg',c.quantity_kg,'quoted_price',c.quoted_price,'current_price',l.price_paise_per_kg,'available_kg',l.available_kg,'published',l.published) order by l.id) from private.v2_cart_lines c join private.v2_lots l on l.id=c.lot_id join private.v2_sellers s on s.id=l.seller_id where c.customer_id=u),'[]'::jsonb));
 end;
 $$;
 create function public.v2_cart() returns jsonb language sql security invoker set search_path='' as $$ select private.v2_cart() $$;
@@ -120,7 +119,7 @@ grant execute on function private.v2_transition(uuid,text),public.v2_transition(
 create function private.v2_orders(p_before timestamptz,p_limit integer) returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=auth.uid();
 begin
- if u is null or private.account_role() not in ('farmer','customer') then raise exception 'Sign in required';end if;
+ if u is null or not coalesce(private.account_role() in ('farmer','customer'),false) then raise exception 'Sign in required';end if;
  return coalesce((select jsonb_agg(x.obj order by x.created_at desc,x.id) from (select c.created_at,o.id,jsonb_build_object('id',o.id,'status',o.status,'seller_name',s.display_name,'address',case when o.status not in ('cancelled','delivered') then c.address else null end,'gross_paise',o.gross_paise,'farmer_paise',o.farmer_paise,'platform_paise',o.platform_paise,'payment_status',o.payment_status,'created_at',c.created_at,'lines',(select jsonb_agg(jsonb_build_object('id',l.id,'crop',l.crop,'grade',l.grade,'quantity_kg',l.quantity_kg,'price_paise',l.price_paise,'gross_paise',l.gross_paise,'stars',r.stars) order by l.id) from private.v2_order_lines l left join private.v2_reviews r on r.line_id=l.id where l.order_id=o.id)) obj from private.v2_orders o join private.v2_checkouts c on c.id=o.checkout_id join private.v2_sellers s on s.id=o.seller_id where ((private.account_role()='customer' and c.customer_id=u) or (private.account_role()='farmer' and s.owner_id=u)) and (p_before is null or c.created_at<=p_before) order by c.created_at desc,o.id limit least(100,greatest(1,coalesce(p_limit,50)))) x),'[]'::jsonb);
 end;
 $$;
