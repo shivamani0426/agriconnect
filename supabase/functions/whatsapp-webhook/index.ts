@@ -102,6 +102,7 @@ Deno.serve(async req=>{
    const advanced=env('WA_ADVANCED_ENABLED')==='true';
    if(path.endsWith('/health'))return json({...await relay.health(),advanced_enabled:advanced,voice_configured:advanced&&media.voiceConfigured(),photo_enabled:advanced&&env('WA_PHOTO_ENABLED')==='true'});
    const result=await relay.drain();
+   if(env('WA_DIRECT_MARKET_ENABLED')==='true')await rpc('v2_wa_cleanup',{});
    if(advanced)await defer(media.cleanup().catch(()=>console.warn('wa_media_cleanup_failed')));
    return json(result);
   }
