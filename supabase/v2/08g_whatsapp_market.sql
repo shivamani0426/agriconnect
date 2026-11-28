@@ -31,7 +31,7 @@ begin
   c:=private.v2_cart();
   if (c->>'revision')::bigint<>(s.snapshot->>'revision')::bigint then raise exception 'Cart changed';end if;
   select coalesce(sum(round((v->>'quantity_kg')::numeric*(v->>'quoted_price')::numeric)),0)::text into body from jsonb_array_elements(c->'lines') v;
-  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'confirm')||E'\n₹'||(body::numeric/100)::text||E'\n'||private.v2_wa_phrase(l,'demo'),
+  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'confirm')||E'\n₹'||(body::numeric/100)::text||E'\n'||btrim(cmd)||E'\n'||private.v2_wa_phrase(l,'demo'),
    jsonb_build_array(private.v2_wa_action(l,'confirm','confirm',jsonb_build_object('revision',c->'revision','address',btrim(cmd),'request',gen_random_uuid())),private.v2_wa_action(l,'back','cart')),'buttons');
  end if;
  if act='setlang' then l:=a->>'lang';update private.v2_wa_state set lang=l where user_id=u;act:='menu';end if;
@@ -44,7 +44,7 @@ begin
   after_id:=(a->>'after')::uuid;opts:='[]';n:=0;
   for p in select * from private.v2_catalogue(after_id,5) loop
    n:=n+1;after_id:=p.lot_id;
-   opts:=opts||jsonb_build_array(jsonb_build_object('label',left(p.crop,12)||' · ₹'||left((p.price_paise_per_kg::numeric/100)::text,8),'act','product','lot',p.lot_id));
+   opts:=opts||jsonb_build_array(jsonb_build_object('label',left(p.crop,10)||' · '||left(p.seller_name,11),'act','product','lot',p.lot_id));
   end loop;
   if n=5 then opts:=opts||jsonb_build_array(private.v2_wa_action(l,'next','browse',jsonb_build_object('after',after_id)));end if;
   return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,case when n=0 then 'empty' else 'browse' end),opts||jsonb_build_array(private.v2_wa_action(l,'home','menu')));
@@ -120,7 +120,7 @@ begin
  if p_route='link' then return private.wa_relay_prepare(p_id,p_phone,p_route,p_command);end if;
  insert into public.whatsapp_webhook_receipts(message_hash) values(p_id) on conflict do nothing;if not found then return false;end if;
  select w.user_id,w.linked_at,p.account_role into u,linked,role_name from private.wa_links w join public.profiles p on p.id=w.user_id where w.phone=p_phone for share of w;
- if u is null or role_name not in ('farmer','customer') then reply:=jsonb_build_object('body','Link a farmer or customer account from your AgriConnect profile.');
+ if u is null or not coalesce(role_name in ('farmer','customer'),false) then reply:=jsonb_build_object('body','Link a farmer or customer account from your AgriConnect profile.');
  else
   insert into private.v2_wa_state(user_id,link_at,lang) values(u,linked,coalesce((select lang from private.wa_guides where user_id=u),'en')) on conflict(user_id) do update set link_at=excluded.link_at,token=gen_random_uuid(),actions='[]',step='menu',snapshot='{}',expires_at=now() where v2_wa_state.link_at is distinct from excluded.link_at;
   old_sub:=current_setting('request.jwt.claim.sub',true);old_claims:=current_setting('request.jwt.claims',true);
@@ -140,4 +140,10 @@ $$;
 create function public.v2_wa_photo(p_phone text,p_lot uuid) returns text language sql security invoker set search_path='' as $$select private.v2_wa_photo(p_phone,p_lot)$$;
 revoke all on function private.v2_wa_phrase(text,text),private.v2_wa_action(text,text,text,jsonb),private.v2_wa_reply(uuid,text,text,jsonb,text,uuid,text,jsonb),private.v2_wa_handle(uuid,text,text,text),private.v2_wa_prepare(text,text,text,text),public.v2_wa_prepare(text,text,text,text),private.v2_wa_photo(text,uuid),public.v2_wa_photo(text,uuid) from public,anon,authenticated,service_role;
 grant execute on function private.v2_wa_prepare(text,text,text,text),public.v2_wa_prepare(text,text,text,text),private.v2_wa_photo(text,uuid),public.v2_wa_photo(text,uuid) to service_role;
+create function private.v2_wa_cleanup() returns void language sql security definer set search_path='' as $$
+ update private.v2_wa_state set actions='[]',snapshot='{}',step='menu' where expires_at<=clock_timestamp() and (actions<>'[]' or snapshot<>'{}' or step<>'menu')
+$$;
+create function public.v2_wa_cleanup() returns void language sql security invoker set search_path='' as $$select private.v2_wa_cleanup()$$;
+revoke all on function private.v2_wa_cleanup(),public.v2_wa_cleanup() from public,anon,authenticated,service_role;
+grant execute on function private.v2_wa_cleanup(),public.v2_wa_cleanup() to service_role;
 commit;
