@@ -26,3 +26,5 @@ jobs:
       - run: node tests/v2-farmer-browser.mjs
 
       - run: node tests/pwa-browser.mjs
+
+      - run: node tests/v2-customer-browser.mjs
