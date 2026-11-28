@@ -1,5 +1,5 @@
 begin;
-create table private.v2_wa_state(user_id uuid primary key references private.wa_links(user_id) on delete cascade,link_at timestamptz not null,lang text not null default 'en' check(lang in ('en','kn','te','hi')),token uuid not null default gen_random_uuid(),actions jsonb not null default '[]',step text not null default 'menu',snapshot jsonb not null default '{}',expires_at timestamptz not null default now());
+create table private.v2_wa_state(user_id uuid primary key references private.wa_links(user_id) on delete cascade,link_at timestamptz not null,lang text not null default 'en' check(lang in ('en','kn','te','hi')),token uuid not null default gen_random_uuid(),actions jsonb not null default '[]',step text not null default 'menu',action_mode text not null default 'list' check(action_mode in ('list','buttons')),snapshot jsonb not null default '{}',expires_at timestamptz not null default now());
 alter table private.v2_wa_state enable row level security;
 revoke all on private.v2_wa_state from public,anon,authenticated,service_role;
 create function private.v2_wa_phrase(l text,k text) returns text language sql immutable set search_path='' as $$
@@ -10,7 +10,7 @@ create function private.v2_wa_reply(u uuid,lang text,body text,actions jsonb,mod
 language plpgsql security definer set search_path='' as $$
 declare t uuid:=gen_random_uuid();opts jsonb;
 begin
- update private.v2_wa_state s set token=t,actions=v2_wa_reply.actions,step=v2_wa_reply.step,snapshot=v2_wa_reply.snapshot,expires_at=clock_timestamp()+interval '10 minutes' where user_id=u;
+ update private.v2_wa_state s set token=t,actions=v2_wa_reply.actions,action_mode=mode,step=v2_wa_reply.step,snapshot=v2_wa_reply.snapshot,expires_at=clock_timestamp()+interval '10 minutes' where user_id=u;
  select jsonb_agg(jsonb_build_object('id',case when mode='buttons' then case i when 1 then 'ac_confirm:' else 'ac_cancel:' end||t else 'ac_menu:'||t||':'||i end,'title',left(x->>'label',case when mode='buttons' then 20 else 24 end)) order by i) into opts from jsonb_array_elements(actions) with ordinality a(x,i);
  return jsonb_build_object('body',left(body,1024))||case when opts is null then '{}'::jsonb when mode='buttons' then jsonb_build_object('buttons',opts) else jsonb_build_object('list',opts,'list_label',private.v2_wa_phrase(lang,'menu')) end||case when photo is not null and mode='buttons' then jsonb_build_object('photo_lot',photo) else '{}'::jsonb end;
 end $$;
@@ -22,7 +22,7 @@ begin
  if route in ('list','button') then
   if route='list' and cmd~'^ac_menu:[0-9a-f-]{36}:[1-7]$' then t:=split_part(cmd,':',2)::uuid;idx:=split_part(cmd,':',3)::int;
   elsif route='button' and cmd~'^ac_(confirm|cancel):[0-9a-f-]{36}$' then t:=split_part(cmd,':',2)::uuid;idx:=case when cmd like 'ac_confirm:%' then 1 else 2 end;end if;
-  if t is distinct from s.token or s.expires_at<=clock_timestamp() or idx is null or idx>jsonb_array_length(s.actions) then
+  if (route='list' and s.action_mode<>'list') or (route='button' and s.action_mode<>'buttons') or t is distinct from s.token or s.expires_at<=clock_timestamp() or idx is null or idx>jsonb_array_length(s.actions) then
    return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'expired'),jsonb_build_array(private.v2_wa_action(l,'home','menu')));
   end if;
   a:=s.actions->(idx-1);act:=a->>'act';
@@ -31,7 +31,7 @@ begin
   c:=private.v2_cart();
   if (c->>'revision')::bigint<>(s.snapshot->>'revision')::bigint then raise exception 'Cart changed';end if;
   select coalesce(sum(round((v->>'quantity_kg')::numeric*(v->>'quoted_price')::numeric)),0)::text into body from jsonb_array_elements(c->'lines') v;
-  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'confirm')||E'\n'||private.v2_wa_phrase(l,'subtotal')||': ₹'||(body::numeric/100)::text||E'\n'||btrim(cmd)||E'\n'||private.v2_wa_phrase(l,'demo'),
+  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'confirm')||E'\n'||private.v2_wa_phrase(l,'subtotal')||': ₹'||(body::numeric/100)::text||E'\n'||jsonb_array_length(c->'lines')||' '||private.v2_wa_phrase(l,'items')||E'\n'||btrim(cmd)||E'\n'||private.v2_wa_phrase(l,'demo'),
    jsonb_build_array(private.v2_wa_action(l,'confirm','confirm',jsonb_build_object('revision',c->'revision','address',btrim(cmd),'request',gen_random_uuid())),private.v2_wa_action(l,'back','cart')),'buttons');
  end if;
  if act='setlang' then l:=a->>'lang';update private.v2_wa_state set lang=l where user_id=u;act:='menu';end if;
@@ -62,7 +62,7 @@ begin
   for q in select distinct v from unnest(array[least(1,p.available_kg),least(2,p.available_kg),least(5,p.available_kg),least(10,p.available_kg)]) v order by v loop
    if round(q*p.price_paise_per_kg)>0 then opts:=opts||jsonb_build_array(jsonb_build_object('label',q||' kg','act','setqty','lot',lot,'qty',q,'price',p.price_paise_per_kg,'revision',rev));end if;
   end loop;
-  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'qty')||' · '||p.crop,opts||jsonb_build_array(private.v2_wa_action(l,'back','cart')));
+  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'qty')||' · '||p.crop||E'\n'||p.display_name||E'\n₹'||(p.price_paise_per_kg::numeric/100)::text||'/kg',opts||jsonb_build_array(private.v2_wa_action(l,'back','cart')));
  end if;
  if act='setqty' or act='remove' then
   perform private.v2_cart_set((a->>'lot')::uuid,case when act='remove' then 0 else (a->>'qty')::numeric end,(a->>'price')::integer,(a->>'revision')::bigint);act:='cart';a:='{}';
@@ -86,7 +86,7 @@ begin
   if x is null then raise exception 'Cart changed';end if;
   return private.v2_wa_reply(u,l,x->>'crop',jsonb_build_array(private.v2_wa_action(l,'qty','edit',jsonb_build_object('lot',x->'lot_id')),private.v2_wa_action(l,'remove','remove',jsonb_build_object('lot',x->'lot_id','price',x->'current_price','revision',c->'revision'))),'buttons');
  end if;
- if act='address' then c:=private.v2_cart();if jsonb_array_length(c->'lines')=0 then raise exception 'Empty cart';end if;return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'address'),'[]','list',null,'address',jsonb_build_object('revision',c->'revision'));end if;
+ if act='address' then c:=private.v2_cart();if jsonb_array_length(c->'lines')=0 then raise exception 'Empty cart';end if;return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'address'),jsonb_build_array(private.v2_wa_action(l,'back','cart')),'buttons',null,'address',jsonb_build_object('revision',c->'revision'));end if;
  if act='confirm' then perform private.v2_checkout((a->>'request')::uuid,(a->>'revision')::bigint,a->>'address');act:='orders';end if;
  if act='transition' then perform private.v2_transition((a->>'order')::uuid,a->>'next');act:='orders';end if;
  if act='rating' then perform private.v2_review((a->>'line')::uuid,(a->>'stars')::int);act:='orders';end if;
