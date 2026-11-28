@@ -10,6 +10,9 @@ create table private.v2_sellers (
 create table private.v2_lots (
  id uuid primary key default gen_random_uuid(),
  seller_id uuid not null references private.v2_sellers(id),
+ request_id uuid not null,
+ original_price_paise_per_kg integer not null check(original_price_paise_per_kg>0),
+ unique(seller_id,request_id),
  crop text not null check(length(btrim(crop)) between 1 and 100),
  grade text not null check(grade in ('A','B','C')),
  harvest_date date not null,
@@ -40,17 +43,22 @@ begin
  on conflict(owner_id) do update set display_name=excluded.display_name returning id into sid;
  return sid;
 end $$;
-create function private.v2_publish_lot(p_crop text,p_grade text,p_date date,p_price integer,p_quantity numeric,p_photo text default null) returns uuid
+create function private.v2_publish_lot(p_crop text,p_grade text,p_date date,p_price integer,p_quantity numeric,p_request uuid,p_photo text default null) returns uuid
 language plpgsql security definer set search_path='' as $$
-declare u uuid:=auth.uid();sid uuid;lid uuid;
+declare u uuid:=auth.uid();sid uuid;lid uuid;prior private.v2_lots%rowtype;
 begin
  if u is null or private.account_role() is distinct from 'farmer' then raise exception 'Farmer account required';end if;
- select id into sid from private.v2_sellers where owner_id=u;
+ select id into sid from private.v2_sellers where owner_id=u for update;
  if sid is null then raise exception 'Register public seller name first';end if;
- if p_crop is null or length(btrim(p_crop)) not between 1 and 100 or p_grade is null or p_grade not in ('A','B','C') or p_date is null or p_date>current_date or p_price is null or p_price<=0 or p_quantity is null or p_quantity::text in ('NaN','Infinity','-Infinity') or p_quantity<0.001 or p_quantity>10000 or p_quantity<>round(p_quantity,3) then raise exception 'Invalid produce details';end if;
- if p_photo is not null and (p_photo !~ ('^'||u::text||'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$') or not exists(select 1 from storage.objects where bucket_id='v2-produce-photos' and name=p_photo)) then raise exception 'Photo unavailable';end if;
- insert into private.v2_lots(seller_id,crop,grade,harvest_date,price_paise_per_kg,total_kg,available_kg,photo_path)
- values(sid,btrim(p_crop),p_grade,p_date,p_price,p_quantity,p_quantity,p_photo) returning id into lid;
+ if p_request is null or p_crop is null or length(btrim(p_crop)) not between 1 and 100 or p_grade is null or p_grade not in ('A','B','C') or p_date is null or p_date>current_date or p_price is null or p_price<=0 or p_quantity is null or p_quantity::text in ('NaN','Infinity','-Infinity') or p_quantity<0.001 or p_quantity>10000 or p_quantity<>round(p_quantity,3) then raise exception 'Invalid produce details';end if;
+ select * into prior from private.v2_lots where seller_id=sid and request_id=p_request;
+ if found then
+  if prior.crop<>btrim(p_crop) or prior.grade<>p_grade or prior.harvest_date<>p_date or prior.original_price_paise_per_kg<>p_price or prior.total_kg<>p_quantity or prior.photo_path is distinct from p_photo then raise exception 'Publication request conflicts with existing listing';end if;
+  return prior.id;
+ end if;
+ if p_photo is not null and (p_photo !~ ('^'||sid::text||'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$') or not exists(select 1 from storage.objects where bucket_id='v2-produce-photos' and name=p_photo)) then raise exception 'Photo unavailable';end if;
+ insert into private.v2_lots(seller_id,request_id,original_price_paise_per_kg,crop,grade,harvest_date,price_paise_per_kg,total_kg,available_kg,photo_path)
+ values(sid,p_request,p_price,btrim(p_crop),p_grade,p_date,p_price,p_quantity,p_quantity,p_photo) returning id into lid;
  return lid;
 end $$;
 create function private.v2_set_listing(p_id uuid,p_price integer,p_published boolean) returns void
@@ -86,6 +94,10 @@ create function private.v2_photo_path(p_id uuid) returns text language sql stabl
  ((private.account_role()='farmer' and s.owner_id=auth.uid()) or
  (private.account_role() in ('farmer','customer') and l.published and l.available_kg>0))
 $$;
+create function private.v2_owns_photo_namespace(p_name text) returns boolean language sql stable security definer set search_path='' as $
+ select auth.uid() is not null and private.account_role()='farmer' and exists(
+ select 1 from private.v2_sellers s where s.owner_id=auth.uid() and split_part(p_name,'/',1)=s.id::text)
+$;
 create function private.v2_can_read_photo(p_name text) returns boolean language sql stable security definer set search_path='' as $$
  select auth.uid() is not null and private.account_role() in ('farmer','customer') and exists(
  select 1 from private.v2_lots l where l.photo_path=p_name and l.published and l.available_kg>0)
@@ -93,17 +105,17 @@ $$;
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
  values('v2-produce-photos','v2-produce-photos',false,5242880,array['image/jpeg','image/png','image/webp']);
 create policy v2_photo_upload on storage.objects for insert to authenticated with check(
- bucket_id='v2-produce-photos' and private.account_role()='farmer' and (storage.foldername(name))[1]=auth.uid()::text
- and name~('^'||auth.uid()::text||'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$'));
+ bucket_id='v2-produce-photos' and private.v2_owns_photo_namespace(name)
+ and name~('^[0-9a-f-]{36}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$'));
 create policy v2_photo_read on storage.objects for select to authenticated using(
- bucket_id='v2-produce-photos' and ((private.account_role()='farmer' and (storage.foldername(name))[1]=auth.uid()::text) or private.v2_can_read_photo(name)));
+ bucket_id='v2-produce-photos' and (private.v2_owns_photo_namespace(name) or private.v2_can_read_photo(name)));
 -- Invoker wrappers keep SECURITY DEFINER routines outside exposed public schema.
 create function public.v2_register_seller(p_name text) returns uuid language sql security invoker set search_path='' as $$ select private.v2_register_seller(p_name) $$;
-create function public.v2_publish_lot(p_crop text,p_grade text,p_date date,p_price integer,p_quantity numeric,p_photo text default null) returns uuid language sql security invoker set search_path='' as $$ select private.v2_publish_lot(p_crop,p_grade,p_date,p_price,p_quantity,p_photo) $$;
+create function public.v2_publish_lot(p_crop text,p_grade text,p_date date,p_price integer,p_quantity numeric,p_request uuid,p_photo text default null) returns uuid language sql security invoker set search_path='' as $$ select private.v2_publish_lot(p_crop,p_grade,p_date,p_price,p_quantity,p_request,p_photo) $$;
 create function public.v2_set_listing(p_id uuid,p_price integer,p_published boolean) returns void language sql security invoker set search_path='' as $$ select private.v2_set_listing(p_id,p_price,p_published) $$;
 create function public.v2_my_inventory() returns table(lot_id uuid,crop text,grade text,harvest_date date,price_paise_per_kg integer,total_kg numeric,available_kg numeric,reserved_kg numeric,delivered_kg numeric,published boolean,photo_path text) language sql stable security invoker set search_path='' as $$ select * from private.v2_my_inventory() $$;
 create function public.v2_catalogue(p_after uuid default null,p_limit integer default 50) returns table(lot_id uuid,seller_id uuid,seller_name text,crop text,declared_grade text,harvest_date date,price_paise_per_kg integer,available_kg numeric,has_photo boolean) language sql stable security invoker set search_path='' as $$ select * from private.v2_catalogue(p_after,p_limit) $$;
 create function public.v2_photo_path(p_id uuid) returns text language sql stable security invoker set search_path='' as $$ select private.v2_photo_path(p_id) $$;
-revoke all on function private.v2_register_seller(text),private.v2_publish_lot(text,text,date,integer,numeric,text),private.v2_set_listing(uuid,integer,boolean),private.v2_my_inventory(),private.v2_catalogue(uuid,integer),private.v2_photo_path(uuid),private.v2_can_read_photo(text),public.v2_register_seller(text),public.v2_publish_lot(text,text,date,integer,numeric,text),public.v2_set_listing(uuid,integer,boolean),public.v2_my_inventory(),public.v2_catalogue(uuid,integer),public.v2_photo_path(uuid) from public,anon,authenticated;
-grant execute on function private.v2_register_seller(text),private.v2_publish_lot(text,text,date,integer,numeric,text),private.v2_set_listing(uuid,integer,boolean),private.v2_my_inventory(),private.v2_catalogue(uuid,integer),private.v2_photo_path(uuid),private.v2_can_read_photo(text),public.v2_register_seller(text),public.v2_publish_lot(text,text,date,integer,numeric,text),public.v2_set_listing(uuid,integer,boolean),public.v2_my_inventory(),public.v2_catalogue(uuid,integer),public.v2_photo_path(uuid) to authenticated;
+revoke all on function private.v2_register_seller(text),private.v2_publish_lot(text,text,date,integer,numeric,uuid,text),private.v2_set_listing(uuid,integer,boolean),private.v2_my_inventory(),private.v2_catalogue(uuid,integer),private.v2_photo_path(uuid),private.v2_can_read_photo(text),private.v2_owns_photo_namespace(text),public.v2_register_seller(text),public.v2_publish_lot(text,text,date,integer,numeric,uuid,text),public.v2_set_listing(uuid,integer,boolean),public.v2_my_inventory(),public.v2_catalogue(uuid,integer),public.v2_photo_path(uuid) from public,anon,authenticated;
+grant execute on function private.v2_register_seller(text),private.v2_publish_lot(text,text,date,integer,numeric,uuid,text),private.v2_set_listing(uuid,integer,boolean),private.v2_my_inventory(),private.v2_catalogue(uuid,integer),private.v2_photo_path(uuid),private.v2_can_read_photo(text),private.v2_owns_photo_namespace(text),public.v2_register_seller(text),public.v2_publish_lot(text,text,date,integer,numeric,uuid,text),public.v2_set_listing(uuid,integer,boolean),public.v2_my_inventory(),public.v2_catalogue(uuid,integer),public.v2_photo_path(uuid) to authenticated;
 commit;
