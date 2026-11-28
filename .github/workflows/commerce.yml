@@ -46,3 +46,15 @@ jobs:
         run: |
           psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -f tests/sql/ondc-local-commerce.sql
           node tests/ondc-db.mjs
+
+      - name: Verify isolated AgriConnect 2.0 ownership foundation
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/v2/08a_direct_market_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/v2-08a.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/v2/08c_f_direct_commerce.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/v2-08c-f.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/v2/08g_whatsapp_market.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/v2-08g.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/v2/08h_whatsapp_onboarding.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/v2/08i_platform_operator.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/v2-08h-i.sql

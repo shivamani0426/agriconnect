@@ -1,0 +1,61 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import assert from 'node:assert/strict';
+const origin='http://127.0.0.1:4179',host='https://v2-test.supabase.co';
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4179','--strictPort'],{env:{...process.env,VITE_AGRICONNECT_V2_PREVIEW:'true',VITE_SUPABASE_URL:host,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only'},stdio:'ignore'});
+const uid='080b0000-0000-4000-8000-000000000001',sid='080b0000-0000-4000-8000-000000000002',lid='080b0000-0000-4000-8000-000000000003';
+const user={id:uid,aud:'authenticated',role:'authenticated',email:'test@example.invalid',app_metadata:{provider:'email'},user_metadata:{},created_at:new Date().toISOString()};
+const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
+const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
+let browser,seller=null,lots=[],attempts=[],legacyCalls=[];
+try{
+ for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
+ browser=await chromium.launch({headless:true});
+ const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(s=>localStorage.setItem('sb-v2-test-auth-token',JSON.stringify(s)),session);
+ await page.route(host+'/**',async route=>{
+  const req=route.request(),p=new URL(req.url()).pathname;
+  const send=(body,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'},body:JSON.stringify(body)});
+  if(req.method()==='OPTIONS')return send({});
+  if(p==='/auth/v1/user')return send(user);
+  if(p.endsWith('/profiles'))return send({display_name:'Test Farmer',account_role:'farmer'});
+  if(p.endsWith('/rpc/v2_is_operator'))return send(false);
+  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
+  if(p.endsWith('/rpc/v2_my_seller'))return send(seller?[seller]:[]);
+  if(p.endsWith('/rpc/v2_my_inventory'))return send(lots);
+  if(p.endsWith('/rpc/v2_register_seller')){seller={id:sid,display_name:req.postDataJSON().p_name};return send(sid)}
+  if(p.endsWith('/rpc/v2_publish_lot')){
+   const b=req.postDataJSON();attempts.push(b);
+   if(!lots.length)lots=[{lot_id:lid,crop:b.p_crop,grade:b.p_grade,harvest_date:b.p_date,price_paise_per_kg:b.p_price,total_kg:b.p_quantity,available_kg:b.p_quantity,reserved_kg:0,delivered_kg:0,published:true,photo_path:null}];
+   if(attempts.length===1)return send({message:'Temporary network error',code:'TEST'},503);
+   assert.equal(b.p_request,attempts[0].p_request);return send(lid);
+  }
+  if(p.endsWith('/rpc/v2_set_listing')){const b=req.postDataJSON();assert.equal(b.p_id,lid);lots[0].price_paise_per_kg=b.p_price;lots[0].published=b.p_published;return send(null)}
+  legacyCalls.push(p);return send([]);
+ });
+ await page.goto(origin);
+ await page.getByRole('heading',{name:'My farm',exact:true}).waitFor();
+ await page.getByLabel('Farmer name shown to customers').fill('Local Test Farm');
+ await page.getByRole('button',{name:'Create seller profile'}).click();
+ await page.getByRole('heading',{name:'Publish a harvest'}).waitFor();
+ for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width)}
+ await page.getByLabel('Crop name').fill('Tomatoes');
+ await page.getByLabel('Quantity (kg)').fill('10');
+ await page.getByLabel('Price (₹/kg)').fill('30');
+ await page.getByLabel('I own this produce and confirm these details are accurate.').check();
+ await page.getByRole('button',{name:'Publish directly'}).click();
+ await page.getByRole('alert').filter({hasText:'Temporary network error'}).waitFor();
+ await page.getByRole('button',{name:'Publish directly'}).click();
+ await page.getByRole('heading',{name:'My inventory',exact:true}).waitFor();
+ assert.equal(attempts.length,2);assert.equal(attempts[0].p_request,attempts[1].p_request);
+ const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'My inventory',exact:true})}).last();
+ await inventory.getByLabel('Price (₹/kg)').fill('32');
+ await inventory.getByLabel('Visible in marketplace').uncheck();
+ await inventory.getByRole('button',{name:'Save listing'}).click();
+ await page.getByText('Listing updated.',{exact:true}).waitFor();
+ assert.equal(lots[0].price_paise_per_kg,3200);assert.equal(lots[0].published,false);
+ assert.deepEqual(legacyCalls,[]);assert.deepEqual(errors,[]);
+ await page.close();
+ console.log('PASS 08B: independent seller registration, direct publishing with retry key, own inventory update, no legacy calls and responsive workspace');
+}finally{await browser?.close();server.kill()}

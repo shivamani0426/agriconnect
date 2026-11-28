@@ -1,0 +1,52 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import assert from 'node:assert/strict';
+const origin='http://127.0.0.1:4182',host='https://v2-buy-test.supabase.co';
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4182','--strictPort'],{env:{...process.env,VITE_AGRICONNECT_V2_PREVIEW:'true',VITE_WA_DIRECT_INVITE_ENABLED:'false',VITE_SUPABASE_URL:host,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only'},stdio:'ignore'});
+const uid='08200000-0000-4000-8000-000000000001';
+const user={id:uid,aud:'authenticated',role:'authenticated',email:'buyer@example.invalid',app_metadata:{provider:'email'},user_metadata:{},created_at:new Date().toISOString()};
+const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
+const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
+const products=[{lot_id:'08200000-0000-4000-8000-000000000011',seller_id:'08200000-0000-4000-8000-000000000021',seller_name:'Farm A',crop:'Tomatoes',declared_grade:'A',price_paise_per_kg:3000,available_kg:10,has_photo:false},{lot_id:'08200000-0000-4000-8000-000000000012',seller_id:'08200000-0000-4000-8000-000000000022',seller_name:'Farm B',crop:'Carrots',declared_grade:'A',price_paise_per_kg:4000,available_kg:10,has_photo:false}];
+let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
+try{
+ for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
+ browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(s=>localStorage.setItem('sb-v2-buy-test-auth-token',JSON.stringify(s)),session);
+ await page.route(host+'/**',async route=>{
+ const req=route.request(),p=new URL(req.url()).pathname;
+ const send=(body,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'},body:JSON.stringify(body)});
+ if(req.method()==='OPTIONS')return send({});
+ if(p==='/auth/v1/user')return send(user);
+ if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
+ if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
+ if(p.endsWith('/rpc/v2_is_operator'))return send(false);
+ if(p.endsWith('/rpc/v2_catalogue'))return send(products);
+ if(p.endsWith('/rpc/v2_cart'))return send(cart);
+ if(p.endsWith('/rpc/v2_cart_set')){const b=req.postDataJSON();assert.equal(b.p_revision,cart.revision);const product=products.find(x=>x.lot_id===b.p_lot);assert.ok(product);cart.lines=cart.lines.filter(x=>x.lot_id!==b.p_lot);if(b.p_qty)cart.lines.push({...product,quantity_kg:b.p_qty,quoted_price:b.p_price,current_price:b.p_price,published:true});cart.revision++;return send(null)}
+ if(p.endsWith('/rpc/v2_checkout')){const b=req.postDataJSON();checkoutCalls.push(b);assert.equal(cart.lines.length,2);assert.equal(b.p_revision,cart.revision);assert.equal(b.p_address,'Demo test address');orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),status:'pending',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));cart={revision:cart.revision+1,lines:[]};return send('checkout-test')}
+ if(p.endsWith('/rpc/v2_orders'))return send(orders);
+ if(p.endsWith('/rpc/v2_transition')){const b=req.postDataJSON();assert.equal(b.p_next,'cancelled');const o=orders.find(x=>x.id===b.p_order);assert.ok(o);o.status='cancelled';o.payment_status='simulated_refunded';return send(null)}
+ unexpected.push(p);return send([]);
+ });
+ await page.goto(origin);await page.getByRole('heading',{name:'Fresh from our farmers',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Tomatoes',exact:true}).waitFor();
+ for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width)}
+ await page.setViewportSize({width:390,height:844});
+ for(const crop of ['Tomatoes','Carrots']){await page.locator('article').filter({has:page.getByRole('heading',{name:crop,exact:true})}).getByRole('button',{name:'Add to cart'}).click();await page.getByText('Cart updated.',{exact:true}).waitFor();}
+ await page.getByRole('button',{name:'Cart (2)',exact:true}).click();
+ await page.getByRole('heading',{name:'Your shared cart'}).waitFor();
+ await page.getByLabel('Demo delivery address').fill('Demo test address');
+ await page.getByLabel('I confirm this demo purchase.').check();
+ await page.getByRole('button',{name:'Confirm demo order'}).click();
+ await page.getByRole('heading',{name:'My direct orders'}).waitFor();
+ await page.getByRole('heading',{name:/Order #order-1/}).waitFor();
+ assert.equal(checkoutCalls.length,1);assert.equal(orders.length,2);
+ page.once('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'Cancel order',exact:true}).first().click();
+ await page.getByText('cancelled · simulated refunded',{exact:true}).waitFor();
+ assert.equal(orders.filter(o=>o.status==='cancelled').length,1);
+ assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+ await page.close();console.log('PASS 08J: mobile two-farmer cart, checkout and independent cancellation (mocked browser API)');
+}finally{await browser?.close();server.kill()}
