@@ -42,7 +42,7 @@ try{
  await page.getByLabel('Crop name').fill('Tomatoes');
  await page.getByLabel('Quantity (kg)').fill('10');
  await page.getByLabel('Price (₹/kg)').fill('30');
- await page.getByRole('checkbox').check();
+ await page.getByLabel('I own this produce and confirm these details are accurate.').check();
  await page.getByRole('button',{name:'Publish directly'}).click();
  await page.getByRole('alert').filter({hasText:'Temporary network error'}).waitFor();
  await page.getByRole('button',{name:'Publish directly'}).click();
