@@ -3,7 +3,7 @@ create table private.v2_wa_state(user_id uuid primary key references private.wa_
 alter table private.v2_wa_state enable row level security;
 revoke all on private.v2_wa_state from public,anon,authenticated,service_role;
 create function private.v2_wa_phrase(l text,k text) returns text language sql immutable set search_path='' as $$
- select coalesce(($dict${"menu":["Choose an action","ಆಯ್ಕೆ ಮಾಡಿ","ఎంచుకోండి","चुनें"],"browse":["Browse produce","ಬೆಳೆಗಳನ್ನು ನೋಡಿ","పంటలు చూడండి","उपज देखें"],"cart":["My cart","ನನ್ನ ಕಾರ್ಟ್","నా కార్ట్","मेरी कार्ट"],"orders":["My orders","ನನ್ನ ಆರ್ಡರ್‌ಗಳು","నా ఆర్డర్లు","मेरे ऑर्डर"],"earnings":["My earnings","ನನ್ನ ಆದಾಯ","నా ఆదాయం","मेरी कमाई"],"language":["Language","ಭಾಷೆ","భాష","भाषा"],"home":["Main menu","ಮುಖ್ಯ ಮೆನು","ప్రధాన మెను","मुख्य मेनू"],"next":["More produce","ಇನ್ನಷ್ಟು ಬೆಳೆ","మరిన్ని పంటలు","और उपज"],"qty":["Select quantity","ಪ್ರಮಾಣ ಆಯ್ಕೆ","పరిమాణం ఎంచుకోండి","मात्रा चुनें"],"back":["Go back","ಹಿಂದೆ","వెనుకకు","वापस"],"add":["Add to cart","ಕಾರ್ಟ್‌ಗೆ ಸೇರಿಸಿ","కార్ట్‌లో చేర్చండి","कार्ट में जोड़ें"],"remove":["Remove item","ತೆಗೆದುಹಾಕಿ","తొలగించండి","हटाएँ"],"checkout":["Checkout","ಖರೀದಿ ಮುಗಿಸಿ","చెకౌట్","चेकआउट"],"confirm":["Confirm order","ದೃಢಪಡಿಸಿ","నిర్ధారించండి","ऑर्डर पुष्टि"],"cancel":["Cancel order","ಆರ್ಡರ್ ರದ್ದು","ఆర్డర్ రద్దు","ऑर्डर रद्द"],"keep":["Keep order","ಆರ್ಡರ್ ಉಳಿಸಿ","ఆర్డర్ ఉంచండి","ऑर्डर रखें"],"address":["Enter delivery address (demo only).","ವಿತರಣಾ ವಿಳಾಸ ನಮೂದಿಸಿ.","డెలివరీ చిరునామా నమోదు చేయండి.","डिलीवरी पता लिखें (डेमो)।"],"empty":["Nothing here yet.","ಇನ್ನೂ ಏನೂ ಇಲ್ಲ.","ఇంకా ఏమీ లేదు.","अभी कुछ नहीं है।"],"expired":["This choice expired or changed. Choose again.","ಆಯ್ಕೆ ಅವಧಿ ಮುಗಿದಿದೆ.","ఎంపిక గడువు ముగిసింది.","यह विकल्प समाप्त हो गया।"],"done":["Updated successfully.","ನವೀಕರಿಸಲಾಗಿದೆ.","నవీకరించబడింది.","अपडेट हो गया।"],"received":["Confirm receipt","ಸ್ವೀಕೃತಿ ದೃಢಪಡಿಸಿ","అందినట్లు నిర్ధారించండి","प्राप्ति की पुष्टि"],"accepted":["Accept order","ಸ್ವೀಕರಿಸಿ","అంగీకరించండి","स्वीकार करें"],"packed":["Mark packed","ಪ್ಯಾಕ್ ಮಾಡಲಾಗಿದೆ","ప్యాక్ అయింది","पैक करें"],"dispatched":["Dispatch","ರವಾನಿಸಿ","పంపండి","भेजें"],"arrived":["Mark arrived","ತಲುಪಿದೆ","చేరింది","पहुँच गया"],"review":["Rate produce","ಬೆಳೆ ರೇಟಿಂಗ್","పంట రేటింగ్","उपज रेटिंग"],"farm":["My inventory (web)","ನನ್ನ ದಾಸ್ತಾನು (ವೆಬ್)","నా స్టాక్ (వెబ్)","मेरा स्टॉक (वेब)"],"demo":["Demo only · no real payment","ಡೆಮೊ ಮಾತ್ರ · ಪಾವತಿ ಇಲ್ಲ","డెమో మాత్రమే · చెల్లింపు లేదు","केवल डेमो · भुगतान नहीं"]}$dict$::jsonb->k)->>case l when 'kn' then 1 when 'te' then 2 when 'hi' then 3 else 0 end,k)
+ select coalesce(($dict${"menu":["Choose an action","ಆಯ್ಕೆ ಮಾಡಿ","ఎంచుకోండి","चुनें"],"browse":["Browse produce","ಬೆಳೆಗಳನ್ನು ನೋಡಿ","పంటలు చూడండి","उपज देखें"],"cart":["My cart","ನನ್ನ ಕಾರ್ಟ್","నా కార్ట్","मेरी कार्ट"],"orders":["My orders","ನನ್ನ ಆರ್ಡರ್‌ಗಳು","నా ఆర్డర్లు","मेरे ऑर्डर"],"earnings":["My earnings","ನನ್ನ ಆದಾಯ","నా ఆదాయం","मेरी कमाई"],"language":["Language","ಭಾಷೆ","భాష","भाषा"],"home":["Main menu","ಮುಖ್ಯ ಮೆನು","ప్రధాన మెను","मुख्य मेनू"],"next":["More produce","ಇನ್ನಷ್ಟು ಬೆಳೆ","మరిన్ని పంటలు","और उपज"],"qty":["Select quantity","ಪ್ರಮಾಣ ಆಯ್ಕೆ","పరిమాణం ఎంచుకోండి","मात्रा चुनें"],"back":["Go back","ಹಿಂದೆ","వెనుకకు","वापस"],"add":["Add to cart","ಕಾರ್ಟ್‌ಗೆ ಸೇರಿಸಿ","కార్ట్‌లో చేర్చండి","कार्ट में जोड़ें"],"remove":["Remove item","ತೆಗೆದುಹಾಕಿ","తొలగించండి","हटाएँ"],"checkout":["Checkout","ಖರೀದಿ ಮುಗಿಸಿ","చెకౌట్","चेकआउट"],"confirm":["Confirm order","ದೃಢಪಡಿಸಿ","నిర్ధారించండి","ऑर्डर पुष्टि"],"cancel":["Cancel order","ಆರ್ಡರ್ ರದ್ದು","ఆర్డర్ రద్దు","ऑर्डर रद्द"],"keep":["Keep order","ಆರ್ಡರ್ ಉಳಿಸಿ","ఆర్డర్ ఉంచండి","ऑर्डर रखें"],"address":["Enter delivery address (demo only).","ವಿತರಣಾ ವಿಳಾಸ ನಮೂದಿಸಿ.","డెలివరీ చిరునామా నమోదు చేయండి.","डिलीवरी पता लिखें (डेमो)।"],"empty":["Nothing here yet.","ಇನ್ನೂ ಏನೂ ಇಲ್ಲ.","ఇంకా ఏమీ లేదు.","अभी कुछ नहीं है।"],"expired":["This choice expired or changed. Choose again.","ಆಯ್ಕೆ ಅವಧಿ ಮುಗಿದಿದೆ.","ఎంపిక గడువు ముగిసింది.","यह विकल्प समाप्त हो गया।"],"done":["Updated successfully.","ನವೀಕರಿಸಲಾಗಿದೆ.","నవీకరించబడింది.","अपडेट हो गया।"],"received":["Confirm receipt","ಸ್ವೀಕೃತಿ ದೃಢಪಡಿಸಿ","అందినట్లు నిర్ధారించండి","प्राप्ति की पुष्टि"],"accepted":["Accept order","ಸ್ವೀಕರಿಸಿ","అంగీకరించండి","स्वीकार करें"],"packed":["Mark packed","ಪ್ಯಾಕ್ ಮಾಡಲಾಗಿದೆ","ప్యాక్ అయింది","पैक करें"],"dispatched":["Dispatch","ರವಾನಿಸಿ","పంపండి","भेजें"],"arrived":["Mark arrived","ತಲುಪಿದೆ","చేరింది","पहुँच गया"],"review":["Rate produce","ಬೆಳೆ ರೇಟಿಂಗ್","పంట రేటింగ్","उपज रेटिंग"],"farm":["My inventory (web)","ನನ್ನ ದಾಸ್ತಾನು (ವೆಬ್)","నా స్టాక్ (వెబ్)","मेरा स्टॉक (वेब)"],"subtotal":["Subtotal","ಒಟ್ಟು","మొత్తం","कुल"],"items":["items","ವಸ್ತುಗಳು","వస్తువులు","वस्तुएँ"],"nextpage":["Next page","ಮುಂದಿನ ಪುಟ","తదుపరి పేజీ","अगला पृष्ठ"],"demo":["Demo only · no real payment","ಡೆಮೊ ಮಾತ್ರ · ಪಾವತಿ ಇಲ್ಲ","డెమో మాత్రమే · చెల్లింపు లేదు","केवल डेमो · भुगतान नहीं"]}$dict$::jsonb->k)->>case l when 'kn' then 1 when 'te' then 2 when 'hi' then 3 else 0 end,k)
 $$;
 -- Action parameters exist only in the server-owned session; taps carry opaque, expiring IDs.
 create function private.v2_wa_reply(u uuid,lang text,body text,actions jsonb,mode text default 'list',photo uuid default null,step text default 'menu',snapshot jsonb default '{}') returns jsonb
@@ -31,7 +31,7 @@ begin
   c:=private.v2_cart();
   if (c->>'revision')::bigint<>(s.snapshot->>'revision')::bigint then raise exception 'Cart changed';end if;
   select coalesce(sum(round((v->>'quantity_kg')::numeric*(v->>'quoted_price')::numeric)),0)::text into body from jsonb_array_elements(c->'lines') v;
-  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'confirm')||E'\n₹'||(body::numeric/100)::text||E'\n'||btrim(cmd)||E'\n'||private.v2_wa_phrase(l,'demo'),
+  return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'confirm')||E'\n'||private.v2_wa_phrase(l,'subtotal')||': ₹'||(body::numeric/100)::text||E'\n'||btrim(cmd)||E'\n'||private.v2_wa_phrase(l,'demo'),
    jsonb_build_array(private.v2_wa_action(l,'confirm','confirm',jsonb_build_object('revision',c->'revision','address',btrim(cmd),'request',gen_random_uuid())),private.v2_wa_action(l,'back','cart')),'buttons');
  end if;
  if act='setlang' then l:=a->>'lang';update private.v2_wa_state set lang=l where user_id=u;act:='menu';end if;
@@ -65,16 +65,20 @@ begin
   return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'qty')||' · '||p.crop,opts||jsonb_build_array(private.v2_wa_action(l,'back','cart')));
  end if;
  if act='setqty' or act='remove' then
-  perform private.v2_cart_set((a->>'lot')::uuid,case when act='remove' then 0 else (a->>'qty')::numeric end,(a->>'price')::integer,(a->>'revision')::bigint);act:='cart';
+  perform private.v2_cart_set((a->>'lot')::uuid,case when act='remove' then 0 else (a->>'qty')::numeric end,(a->>'price')::integer,(a->>'revision')::bigint);act:='cart';a:='{}';
  end if;
  if act='cart' then
   c:=private.v2_cart();opts:='[]';body:=private.v2_wa_phrase(l,'cart');n:=0;
-  for x in select value from jsonb_array_elements(c->'lines') loop
+  idx:=least(16,greatest(0,coalesce((a->>'offset')::int,0)));
+  if idx>=jsonb_array_length(c->'lines') then idx:=0;end if;
+  select coalesce(sum(round((v->>'quantity_kg')::numeric*(v->>'quoted_price')::numeric)),0) into q from jsonb_array_elements(c->'lines') v;
+  for x in select value from jsonb_array_elements(c->'lines') with ordinality v(value,i) order by i offset idx limit 4 loop
    body:=body||E'\n'||left(x->>'crop',25)||' · '||left(x->>'seller_name',20)||' · '||(x->>'quantity_kg')||' kg · ₹'||(round((x->>'quantity_kg')::numeric*(x->>'quoted_price')::numeric)/100)::text;
-   if n<5 then opts:=opts||jsonb_build_array(jsonb_build_object('label',left(x->>'crop',12)||' · '||left(x->>'seller_name',9),'act','cartitem','lot',x->'lot_id'));end if;n:=n+1;
+   opts:=opts||jsonb_build_array(jsonb_build_object('label',left(x->>'crop',12)||' · '||left(x->>'seller_name',9),'act','cartitem','lot',x->'lot_id'));n:=n+1;
   end loop;
-  if n>5 then body:=left(body,800)||E'\n+ '||(n-5)||' more; edit on web.';end if;
-  if n>0 then opts:=opts||jsonb_build_array(private.v2_wa_action(l,'checkout','address'));end if;
+  body:=body||E'\n'||private.v2_wa_phrase(l,'subtotal')||': ₹'||(q/100)::text||' · '||jsonb_array_length(c->'lines')||' '||private.v2_wa_phrase(l,'items');
+  if idx+n<jsonb_array_length(c->'lines') then opts:=opts||jsonb_build_array(private.v2_wa_action(l,'nextpage','cart',jsonb_build_object('offset',idx+4)));end if;
+  if jsonb_array_length(c->'lines')>0 then opts:=opts||jsonb_build_array(private.v2_wa_action(l,'checkout','address'));end if;
   return private.v2_wa_reply(u,l,body,opts||jsonb_build_array(private.v2_wa_action(l,'home','menu')));
  end if;
  if act='cartitem' then
