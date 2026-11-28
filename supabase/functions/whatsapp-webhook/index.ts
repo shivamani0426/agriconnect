@@ -62,7 +62,21 @@ async function rpc(name:string,body:Record<string,unknown>){
  if(!r.ok)throw new Error('Relay database operation failed');
  const data=await r.text();return data?JSON.parse(data):null;
 }
-const relay=createRelay({env,rpc,report:(event:string)=>console.info(event)});
+async function resolvePhoto(phone:string,lot:string){
+ if(!/^[0-9a-f-]{36}$/.test(lot))return null;
+ const path=await rpc('v2_wa_photo',{p_phone:phone,p_lot:lot});
+ if(typeof path!=='string'||!(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png)$/.test(path)))return null;
+ const root=new URL(env('SUPABASE_URL')!);
+ if(root.protocol!=='https:')return null;
+ const object='/object/sign/v2-produce-photos/'+path;
+ const r=await fetch(root.origin+'/storage/v1'+object,{method:'POST',headers:dbHeaders(),body:JSON.stringify({expiresIn:120}),signal:AbortSignal.timeout(5000),redirect:'error'});
+ if(!r.ok)return null;
+ const data=await r.json();if(typeof data?.signedURL!=='string')return null;
+ const signed=new URL('/storage/v1'+data.signedURL,root.origin);
+ if(signed.origin!==root.origin||signed.pathname!=='/storage/v1'+object||!signed.searchParams.get('token'))return null;
+ return signed.href;
+}
+const relay=createRelay({env,rpc,resolvePhoto,report:(event:string)=>console.info(event)});
 async function defer(task:Promise<unknown>){
  if(typeof EdgeRuntime!=='undefined')EdgeRuntime.waitUntil(task);else await task;
 }
@@ -75,6 +89,7 @@ async function dispatch(phone:string,id:string){
 const media=createMedia({env,rpc,dbHeaders,dispatch,defer,report:(event:string)=>console.warn(event)});
 const relayHandler=createHandler({env,prepare:relay.prepare,statusCallback:relay.statusCallback,dispatch,report:(event:string)=>console.warn(event)});
 const advancedHandler=createHandler({env,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('wa_advanced_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,media:media.start,dispatch,report:(event:string)=>console.warn(event)});
+const directHandler=createHandler({env,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('v2_wa_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,dispatch,report:(event:string)=>console.warn(event)});
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 Deno.serve(async req=>{
  const path=new URL(req.url).pathname;
@@ -92,5 +107,5 @@ Deno.serve(async req=>{
   }
   catch{return json({error:'Relay unavailable'},503);}
  }
- return enabled?(env('WA_ADVANCED_ENABLED')==='true'?advancedHandler(req):relayHandler(req)):legacyHandler(req);
+ return enabled?(env('WA_DIRECT_MARKET_ENABLED')==='true'?directHandler(req):env('WA_ADVANCED_ENABLED')==='true'?advancedHandler(req):relayHandler(req)):legacyHandler(req);
 });
