@@ -52,11 +52,12 @@ export function createHandler({env,claim,finish,send,redeem=async()=> 'invalid',
        await media({id,phone:m.from,kind:m.type,media:m[m.type]});
        continue;
       }
+      const templateLink=!!prepare&&env('WA_DIRECT_MARKET_ENABLED')==='true'&&env('WA_DIRECT_INVITE_ENABLED')==='true'&&m.type==='button'&&typeof m.button?.payload==='string'&&/^LINK [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(m.button.payload);
       const button=m.type==='interactive'&&m.interactive?.type==='button_reply'&&typeof m.interactive?.button_reply?.id==='string';
       const list=!!prepare&&m.type==='interactive'&&m.interactive?.type==='list_reply'&&typeof m.interactive?.list_reply?.id==='string';
-      if(!button&&!list&&(m.type!=='text'||typeof m.text?.body!=='string'))continue;
+      if(!templateLink&&!button&&!list&&(m.type!=='text'||typeof m.text?.body!=='string'))continue;
       if(button&&!guide&&!prepare)continue;
-      const original=(button?m.interactive.button_reply.id:list?m.interactive.list_reply.id:m.text.body).trim();
+      const original=(templateLink?m.button.payload:button?m.interactive.button_reply.id:list?m.interactive.list_reply.id:m.text.body).trim();
       const command=original.toLowerCase();
       if(command.length>512)continue;
       const link=/^link ([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(command);
