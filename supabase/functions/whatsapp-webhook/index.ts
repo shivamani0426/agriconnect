@@ -5,7 +5,8 @@ import {createRelay,authorizeWorker} from './transport.mjs';
 import {drainInvites,inviteConfig} from './invite.mjs';
 import {createMedia} from './media.mjs';
 declare const EdgeRuntime: {waitUntil(promise:Promise<unknown>):void} | undefined;
-const env=(name:string)=>Deno.env.get(name);
+// Release default: direct farmer marketplace. An explicit false remains a rollback override.
+const env=(name:string)=>name==='WA_DIRECT_MARKET_ENABLED'?(Deno.env.get(name)??'true'):name==='WA_DIRECT_INVITE_ENABLED'?'false':Deno.env.get(name);
 function dbHeaders(){
  let secret:string|undefined;try{const keys=JSON.parse(env('SUPABASE_SECRET_KEYS')??'{}');secret=typeof keys.default==='string'?keys.default:undefined;}catch{/* use legacy key */}
  if(secret)return {'apikey':secret,'Content-Type':'application/json'};
@@ -101,7 +102,7 @@ Deno.serve(async req=>{
   if(!enabled)return json({enabled:false},503);
   try{
    const advanced=env('WA_ADVANCED_ENABLED')==='true';
-   if(path.endsWith('/health'))return json({...await relay.health(),direct_invite_configured:Boolean(inviteConfig(env)),advanced_enabled:advanced,voice_configured:advanced&&media.voiceConfigured(),photo_enabled:advanced&&env('WA_PHOTO_ENABLED')==='true'});
+   if(path.endsWith('/health'))return json({...await relay.health(),direct_market_enabled:env('WA_DIRECT_MARKET_ENABLED')==='true',direct_invite_configured:Boolean(inviteConfig(env)),advanced_enabled:advanced,voice_configured:advanced&&media.voiceConfigured(),photo_enabled:advanced&&env('WA_PHOTO_ENABLED')==='true'});
    const result=await relay.drain();
    if(env('WA_DIRECT_MARKET_ENABLED')==='true'){await rpc('v2_wa_cleanup',{});await drainInvites({env,rpc,report:(event:string)=>console.info(event)});}
    if(advanced)await defer(media.cleanup().catch(()=>console.warn('wa_media_cleanup_failed')));
