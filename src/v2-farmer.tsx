@@ -1,0 +1,73 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {client,result} from './api';
+type Lot={lot_id:string;crop:string;grade:string;harvest_date:string;price_paise_per_kg:number;total_kg:number;available_kg:number;reserved_kg:number;delivered_kg:number;published:boolean;photo_path:string|null};
+type Seller={id:string;display_name:string};
+const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(paise/100);
+const day=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+export function FarmerWorkspace({displayName}:{displayName:string}){
+ const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [section,setSection]=useState<'publish'|'inventory'>('publish');
+ const mounted=useRef(false),lock=useRef(false);
+ // Publication intent survives network failures while this workspace is mounted.
+ const draft=useRef<{signature:string;request:string;path:string|null;uploaded:boolean;file:File|null}|null>(null);
+ const [photo,setPhoto]=useState<File|null>(null);
+ async function refresh(){
+  const [s,l]=await Promise.all([result(client().rpc('v2_my_seller')),result(client().rpc('v2_my_inventory'))]);
+  if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[])}
+ }
+ useEffect(()=>{mounted.current=true;refresh().catch(()=>{if(mounted.current)setError('Unable to load your independent farmer workspace. Check the 2.0 test database configuration.')}).finally(()=>{if(mounted.current)setLoading(false)});return()=>{mounted.current=false}},[]);
+ async function act(fn:()=>Promise<void>){
+  if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');
+  try{await fn()}catch(e){if(mounted.current)setError(e instanceof Error?e.message:'Unable to complete the action. Try again.')}
+  finally{lock.current=false;if(mounted.current)setBusy(false)}
+ }
+ function register(e:React.FormEvent<HTMLFormElement>){e.preventDefault();const fd=new FormData(e.currentTarget);void act(async()=>{
+  await result(client().rpc('v2_register_seller',{p_name:String(fd.get('name')).trim()}));
+  if(mounted.current){await refresh();setNotice('Your public farmer profile is saved.')}
+ })}
+ function publish(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();const form=e.currentTarget,fd=new FormData(form);if(!seller)return;
+  const crop=String(fd.get('crop')).trim(),grade=String(fd.get('grade')),date=String(fd.get('date')),price=Math.round(Number(fd.get('price'))*100),qty=Number(fd.get('quantity'));
+  if(!crop||!Number.isSafeInteger(price)||price<1||price>2147483647||!Number.isFinite(qty)||qty<.001||qty>10000||Math.abs(qty*1000-Math.round(qty*1000))>1e-6||date>day()){setError('Enter valid produce, quantity, price and harvest date.');return}
+  const file=photo;
+  if(file&&(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5242880||!file.size)){setError('Choose a JPG, PNG or WebP image up to 5 MB.');return}
+  const signature=JSON.stringify([seller.id,crop,grade,date,price,qty]);
+  if(draft.current&&(draft.current.signature!==signature||draft.current.file!==file)){setError('Resolve your previous publication attempt before changing details. Retry with the original details.');return}
+  if(!draft.current){
+   const request=crypto.randomUUID();const ext=file?({'image/jpeg':'jpg','image/png':'png','image/webp':'webp'} as Record<string,string>)[file.type]:null;
+   draft.current={signature,request,path:ext?seller.id+'/'+request+'.'+ext:null,uploaded:false,file};
+  }
+  const attempt=draft.current;
+  void act(async()=>{
+   if(file&&attempt.path&&!attempt.uploaded){
+    const bucket=client().storage.from('v2-produce-photos');
+    const {error:uploadError}=await bucket.upload(attempt.path,file,{contentType:file.type,upsert:false});
+    if(uploadError){
+     // An ambiguous upload can have succeeded; confirm the existing immutable object.
+     const {data,error:readError}=await bucket.download(attempt.path);
+     const original=new Uint8Array(await file.arrayBuffer());
+     if(readError||!data||data.size!==file.size||!new Uint8Array(await data.arrayBuffer()).every((b,i)=>b===original[i]))throw new Error('Photo upload not confirmed. Retry with the same file.');
+    }
+    attempt.uploaded=true;
+   }
+   await result(client().rpc('v2_publish_lot',{p_crop:crop,p_grade:grade,p_date:date,p_price:price,p_quantity:qty,p_request:attempt.request,p_photo:attempt.path}));
+   draft.current=null;
+   if(mounted.current){form.reset();setPhoto(null);setSection('inventory');setNotice('Produce published directly to the marketplace.');await refresh()}
+  })
+ }
+ function changeListing(e:React.FormEvent<HTMLFormElement>,lot:Lot){
+  e.preventDefault();const fd=new FormData(e.currentTarget);const price=Math.round(Number(fd.get('price'))*100);
+  if(!Number.isSafeInteger(price)||price<1||price>2147483647){setError('Enter a valid positive price.');return}
+  void act(async()=>{await result(client().rpc('v2_set_listing',{p_id:lot.lot_id,p_price:price,p_published:fd.get('published')==='yes'}));if(mounted.current){setNotice('Listing updated.');await refresh()}})
+ }
+ return <section className="v2-farmer">
+ <div className="sectionhead"><div><span className="eyebrow">YOUR FARM · YOUR BUSINESS</span><h1>My farm</h1><p>Set your price. Publish your harvest. Sell directly to customers.</p></div></div>
+ {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
+ {loading?<p>Loading farm workspace…</p>:<><section className="panel"><h2>Public farmer identity</h2><form onSubmit={register}><label>Farmer name shown to customers<input name="name" key={seller?.id??'new'} defaultValue={seller?.display_name??displayName} required maxLength={100}/></label><p>Only your public seller name and produce information are displayed in the catalogue.</p><button disabled={busy}>{seller?'Save seller name':'Create seller profile'}</button></form></section>
+ {seller&&<><div className="stats"><div><small>Listings</small><b>{lots.length}</b></div><div><small>Available kg</small><b>{lots.reduce((n,l)=>n+Number(l.available_kg),0).toLocaleString('en-IN',{maximumFractionDigits:3})}</b></div><div><small>Published</small><b>{lots.filter(l=>l.published&&l.available_kg>0).length}</b></div></div>
+ <div className="category-tabs"><button className={section==='publish'?'active':'quiet'} onClick={()=>setSection('publish')} disabled={busy}>Publish produce</button><button className={section==='inventory'?'active':'quiet'} onClick={()=>setSection('inventory')} disabled={busy}>My inventory</button><button className="quiet" disabled={busy} onClick={()=>void act(refresh)}>Refresh</button></div>
+ <section hidden={section!=='publish'} className="panel"><h2>Publish a harvest</h2><form onSubmit={publish}><label>Crop name<input name="crop" required maxLength={100}/></label><label>Harvest date<input name="date" type="date" defaultValue={day()} max={day()} required/></label><label>Quantity (kg)<input name="quantity" type="number" min=".001" max="10000" step=".001" required/></label><label>Farmer-declared grade<select name="grade"><option>A</option><option>B</option><option>C</option></select></label><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" required/></label><label>Actual produce photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setPhoto(e.target.files?.[0]??null)} disabled={busy}/></label><label className="checkline"><input type="checkbox" required/>I own this produce and confirm these details are accurate.</label><button disabled={busy}>Publish directly</button></form></section>
+ {section==='inventory'&&<section className="panel"><h2>My inventory</h2>{lots.length===0?<p>No produce published yet.</p>:lots.map(lot=><article className="item" key={lot.lot_id}><div><h3>{lot.crop}</h3><p>{money(lot.price_paise_per_kg)}/kg · Declared grade {lot.grade}</p><p>{lot.available_kg} kg available · {lot.reserved_kg} kg reserved · {lot.delivered_kg} kg delivered</p><form onSubmit={e=>changeListing(e,lot)}><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" defaultValue={lot.price_paise_per_kg/100} required/></label><label className="checkline"><input type="checkbox" name="published" value="yes" defaultChecked={lot.published}/>Visible in marketplace</label><button disabled={busy}>Save listing</button></form></div></article>)}</section>}
+ </>}</>}
+ </section>
+}
