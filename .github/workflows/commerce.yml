@@ -55,3 +55,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/v2-08c-f.sql
           psql -v ON_ERROR_STOP=1 -f supabase/v2/08g_whatsapp_market.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/v2-08g.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/v2/08h_whatsapp_onboarding.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/v2/08i_platform_operator.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/v2-08h-i.sql
