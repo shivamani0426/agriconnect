@@ -4,7 +4,7 @@ type Lot={lot_id:string;crop:string;grade:string;harvest_date:string;price_paise
 type Seller={id:string;display_name:string};
 const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(paise/100);
 const day=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
-export function FarmerWorkspace({displayName}:{displayName:string}){
+export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string}){
  const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [section,setSection]=useState<'publish'|'inventory'>('publish');
  const mounted=useRef(false),lock=useRef(false);
@@ -16,9 +16,10 @@ export function FarmerWorkspace({displayName}:{displayName:string}){
   if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[])}
  }
  useEffect(()=>{mounted.current=true;refresh().catch(()=>{if(mounted.current)setError('Unable to load your independent farmer workspace. Check the 2.0 test database configuration.')}).finally(()=>{if(mounted.current)setLoading(false)});return()=>{mounted.current=false}},[]);
+ async function assertSession(){const {data,error}=await client().auth.getSession();if(!mounted.current||error||data.session?.user.id!==uid)throw new Error('Account changed. Sign in again.');}
  async function act(fn:()=>Promise<void>){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');
-  try{await fn()}catch(e){if(mounted.current)setError(e instanceof Error?e.message:'Unable to complete the action. Try again.')}
+  try{await assertSession();await fn()}catch(e){if(mounted.current)setError(e instanceof Error?e.message:'Unable to complete the action. Try again.')}
   finally{lock.current=false;if(mounted.current)setBusy(false)}
  }
  function register(e:React.FormEvent<HTMLFormElement>){e.preventDefault();const fd=new FormData(e.currentTarget);void act(async()=>{
@@ -50,6 +51,7 @@ export function FarmerWorkspace({displayName}:{displayName:string}){
     }
     attempt.uploaded=true;
    }
+   await assertSession();
    await result(client().rpc('v2_publish_lot',{p_crop:crop,p_grade:grade,p_date:date,p_price:price,p_quantity:qty,p_request:attempt.request,p_photo:attempt.path}));
    draft.current=null;
    if(mounted.current){form.reset();setPhoto(null);setSection('inventory');setNotice('Produce published directly to the marketplace.');await refresh()}
