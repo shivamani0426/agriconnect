@@ -34,7 +34,9 @@ do $$ declare r jsonb;begin
  assert public.v2_wa_photo('919000008001',current_setting('test.wa_lot')::uuid) is null;
  r:=pg_temp.wa_step('919000008002','quantity','button');assert r?'list';
  r:=pg_temp.wa_step('919000008002','setqty');assert jsonb_array_length(public.v2_cart()->'lines')=1;
- r:=pg_temp.wa_step('919000008002','address');assert not (r?'list');
+ r:=pg_temp.wa_step('919000008002','address');assert r?'buttons';
+ r:=pg_temp.wa_step('919000008002','cart','button');assert r?'list';
+ r:=pg_temp.wa_step('919000008002','address');assert r?'buttons';
  r:=pg_temp.wa_step('919000008002','','guide','Demo delivery address');assert r?'buttons';
  r:=pg_temp.wa_step('919000008002','confirm','button');assert jsonb_array_length(public.v2_orders(null,50))=1;
  assert jsonb_array_length(public.v2_cart()->'lines')=0;
