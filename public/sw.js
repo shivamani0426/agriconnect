@@ -8,7 +8,7 @@ self.addEventListener('fetch',event=>{
  const req=event.request,url=new URL(req.url);
  if(req.method!=='GET'||url.origin!==self.location.origin)return;
  if(req.mode==='navigate'&&(url.pathname==='/'||url.pathname==='/index.html')){
-  event.respondWith(fetch(req).catch(async()=>await caches.match('/offline.html')||new Response('Offline. Reconnect to use AgriConnect.',{status:503,headers:{'Content-Type':'text/plain'}})));
+  event.respondWith(fetch(req,{cache:'no-store'}).catch(async()=>await caches.match('/offline.html')||new Response('Offline. Reconnect to use AgriConnect.',{status:503,headers:{'Content-Type':'text/plain'}})));
  }else if(STATIC.includes(url.pathname)&&!url.search){
   event.respondWith(caches.match(req).then(hit=>hit||fetch(req)));
  }
