@@ -20,6 +20,7 @@ try{
   if(req.method()==='OPTIONS')return send({});
   if(p==='/auth/v1/user')return send(user);
   if(p.endsWith('/profiles'))return send({display_name:'Test Farmer',account_role:'farmer'});
+  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
   if(p.endsWith('/rpc/v2_my_seller'))return send(seller?[seller]:[]);
   if(p.endsWith('/rpc/v2_my_inventory'))return send(lots);
   if(p.endsWith('/rpc/v2_register_seller')){seller={id:sid,display_name:req.postDataJSON().p_name};return send(sid)}
