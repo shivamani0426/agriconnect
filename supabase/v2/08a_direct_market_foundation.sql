@@ -118,4 +118,13 @@ create function public.v2_catalogue(p_after uuid default null,p_limit integer de
 create function public.v2_photo_path(p_id uuid) returns text language sql stable security invoker set search_path='' as $$ select private.v2_photo_path(p_id) $$;
 revoke all on function private.v2_register_seller(text),private.v2_publish_lot(text,text,date,integer,numeric,uuid,text),private.v2_set_listing(uuid,integer,boolean),private.v2_my_inventory(),private.v2_catalogue(uuid,integer),private.v2_photo_path(uuid),private.v2_can_read_photo(text),private.v2_owns_photo_namespace(text),public.v2_register_seller(text),public.v2_publish_lot(text,text,date,integer,numeric,uuid,text),public.v2_set_listing(uuid,integer,boolean),public.v2_my_inventory(),public.v2_catalogue(uuid,integer),public.v2_photo_path(uuid) from public,anon,authenticated;
 grant execute on function private.v2_register_seller(text),private.v2_publish_lot(text,text,date,integer,numeric,uuid,text),private.v2_set_listing(uuid,integer,boolean),private.v2_my_inventory(),private.v2_catalogue(uuid,integer),private.v2_photo_path(uuid),private.v2_can_read_photo(text),private.v2_owns_photo_namespace(text),public.v2_register_seller(text),public.v2_publish_lot(text,text,date,integer,numeric,uuid,text),public.v2_set_listing(uuid,integer,boolean),public.v2_my_inventory(),public.v2_catalogue(uuid,integer),public.v2_photo_path(uuid) to authenticated;
+create function private.v2_my_seller() returns table(id uuid,display_name text)
+language sql stable security definer set search_path='' as $$
+ select s.id,s.display_name from private.v2_sellers s
+ where s.owner_id=auth.uid() and private.account_role()='farmer'
+$$;
+create function public.v2_my_seller() returns table(id uuid,display_name text)
+language sql stable security invoker set search_path='' as $$ select * from private.v2_my_seller() $$;
+revoke all on function private.v2_my_seller(),public.v2_my_seller() from public,anon,authenticated;
+grant execute on function private.v2_my_seller(),public.v2_my_seller() to authenticated;
 commit;
