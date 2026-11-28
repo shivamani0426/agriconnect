@@ -2,8 +2,9 @@ import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const origin='http://127.0.0.1:4181';
-const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4181','--strictPort'],{stdio:'ignore'});
-let browser;
+const startServer=()=>spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4181','--strictPort'],{stdio:'ignore'});
+let browser,server=startServer();
+async function stopServer(){if(server.exitCode!==null)return;await new Promise(resolve=>{server.once('exit',resolve);await stopServer()})}
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  const manifestResponse=await fetch(origin+'/manifest.webmanifest');assert.equal(manifestResponse.status,200);
@@ -30,9 +31,10 @@ try{
  await page.getByRole('button',{name:'Close',exact:true}).click();
  const keys=await page.evaluate(async()=>{const cache=await caches.open('agriconnect-offline-v1');return (await cache.keys()).map(r=>new URL(r.url).pathname).sort()});
  assert.deepEqual(keys,['/icons/icon-192.png','/offline.html']);
- await context.setOffline(true);
+ await stopServer();
  await page.goto(origin+'/');await page.getByRole('heading',{name:"You're offline."}).waitFor();
- await context.setOffline(false);
+ server=startServer();
+ for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  await page.getByRole('link',{name:'Try again'}).click();await page.getByRole('button',{name:'Get started',exact:true}).waitFor();
  assert.deepEqual(errors,[]);
  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
