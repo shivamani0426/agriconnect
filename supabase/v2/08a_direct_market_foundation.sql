@@ -94,10 +94,10 @@ create function private.v2_photo_path(p_id uuid) returns text language sql stabl
  ((private.account_role()='farmer' and s.owner_id=auth.uid()) or
  (private.account_role() in ('farmer','customer') and l.published and l.available_kg>0))
 $$;
-create function private.v2_owns_photo_namespace(p_name text) returns boolean language sql stable security definer set search_path='' as $
+create function private.v2_owns_photo_namespace(p_name text) returns boolean language sql stable security definer set search_path='' as $$
  select auth.uid() is not null and private.account_role()='farmer' and exists(
  select 1 from private.v2_sellers s where s.owner_id=auth.uid() and split_part(p_name,'/',1)=s.id::text)
-$;
+$$;
 create function private.v2_can_read_photo(p_name text) returns boolean language sql stable security definer set search_path='' as $$
  select auth.uid() is not null and private.account_role() in ('farmer','customer') and exists(
  select 1 from private.v2_lots l where l.photo_path=p_name and l.published and l.available_kg>0)
