@@ -8,14 +8,15 @@ const validId=s=>typeof s==='string'&&s.startsWith('wamid.')&&s.length<=512;
 export function allowedRecipients(env){
  return [...new Set((env('WA_TEST_RECIPIENTS')??'').split(',').map(s=>s.trim()).filter(s=>/^[1-9][0-9]{6,14}$/.test(s)))];
 }
-export function buildMessage(reply){
+export function buildMessage(reply,imageLink=null){
  const body=reply?.body;
  if(typeof body!=='string'||!body.trim()||chars(body)>4096)throw new Error('Invalid reply body');
  if(reply.buttons&&reply.list)throw new Error('Conflicting interactive payload');
  if(reply.buttons){
   const buttons=reply.buttons;
   if(!Array.isArray(buttons)||buttons.length<1||buttons.length>3||chars(body)>1024||buttons.some(b=>!confirmId.test(b?.id)||!b?.title||chars(b.title)>20)||new Set(buttons.map(b=>b.id)).size!==buttons.length)throw new Error('Invalid buttons');
-  return {type:'interactive',interactive:{type:'button',body:{text:body},action:{buttons:buttons.map(b=>({type:'reply',reply:{id:b.id,title:b.title}}))}}};
+  if(imageLink&&(typeof imageLink!=='string'||!imageLink.startsWith('https://')||imageLink.length>4096))throw new Error('Invalid image link');
+  return {type:'interactive',interactive:{type:'button',...(imageLink?{header:{type:'image',image:{link:imageLink}}}:{}),body:{text:body},action:{buttons:buttons.map(b=>({type:'reply',reply:{id:b.id,title:b.title}}))}}};
  }
  if(reply.list){
   const rows=reply.list,label=reply.list_label;
@@ -30,9 +31,9 @@ function rejection(status,code){
  if(status===408||status>=500)return 'unknown';
  return 'rejected';
 }
-export async function sendOnce({token,to,reply,phoneId=PHONE_ID,fetcher=fetch,report=()=>{}}){
+export async function sendOnce({token,to,reply,imageLink=null,phoneId=PHONE_ID,fetcher=fetch,report=()=>{}}){
  let message;
- try{message=buildMessage(reply);}catch{report('wa_relay_payload_invalid');return {state:'rejected'};}
+ try{message=buildMessage(reply,imageLink);}catch{report('wa_relay_payload_invalid');return {state:'rejected'};}
  if(!token||!validMetaId(phoneId))return {state:'credentials'};
  try{
   const r=await fetcher(graphBase+phoneId+'/messages',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to,...message}),signal:AbortSignal.timeout(8000),redirect:'error'});
@@ -58,7 +59,7 @@ export async function checkToken({token,phoneId=PHONE_ID,fetcher=fetch}){
   return rejection(r.status,code);
  }catch{return 'unreachable';}
 }
-export function createRelay({env,rpc,fetcher=fetch,now=()=>Date.now(),report=()=>{}}){
+export function createRelay({env,rpc,fetcher=fetch,now=()=>Date.now(),report=()=>{},resolvePhoto=async()=>null}){
  const enabled=()=>env('WA_TEST_REPLIES_ENABLED')==='true'&&env('WA_RELAY_V2_ENABLED')==='true';
  const canSend=phone=>enabled()&&allowedRecipients(env).includes(phone);
  async function process(phone,id=null){
@@ -68,8 +69,10 @@ export function createRelay({env,rpc,fetcher=fetch,now=()=>Date.now(),report=()=
   if(!q)return false;
   const start=now();
   // Recheck flags and allowlist on every attempt; never use a recipient from a stored arbitrary payload.
+  let imageLink=null;
+  if(q.reply?.photo_lot&&env('WA_DIRECT_MARKET_ENABLED')==='true'){try{imageLink=await resolvePhoto(phone,q.reply.photo_lot)}catch{report('wa_direct_photo_unavailable')}}
   const current=resolveSender(env);
-  const result=canSend(phone)&&current?.phoneId===sender.phoneId&&current?.wabaId===sender.wabaId?await sendOnce({token:env('WA_ACCESS_TOKEN'),phoneId:sender.phoneId,to:phone,reply:q.reply,fetcher,report}):{state:'rejected'};
+  const result=canSend(phone)&&current?.phoneId===sender.phoneId&&current?.wabaId===sender.wabaId?await sendOnce({token:env('WA_ACCESS_TOKEN'),phoneId:sender.phoneId,to:phone,reply:q.reply,imageLink,fetcher,report}):{state:'rejected'};
   const elapsed=Math.min(120000,Math.max(0,Math.round(now()-start)));
   await rpc('wa_relay_finish',{p_id:q.id,p_attempt:q.attempt,p_state:result.state,p_provider:result.provider??null,p_latency:elapsed});
   report('wa_relay_'+result.state);
