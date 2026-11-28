@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const origin='http://127.0.0.1:4181';
 const startServer=()=>spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4181','--strictPort'],{stdio:'ignore'});
 let browser,server=startServer();
-async function stopServer(){if(server.exitCode!==null)return;await new Promise(resolve=>{server.once('exit',resolve);await stopServer()})}
+async function stopServer(){if(server.exitCode!==null||server.signalCode!==null)return;await new Promise(resolve=>{server.once('exit',resolve);server.kill()})}
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  const manifestResponse=await fetch(origin+'/manifest.webmanifest');assert.equal(manifestResponse.status,200);
@@ -41,4 +41,4 @@ try{
  await page.getByRole('button',{name:'Install app',exact:true}).waitFor({state:'detached'});
  await context.close();
  console.log('PASS: standalone manifest, PNG icons, service worker, install instructions, mocked native prompt, private-cache exclusion, offline notice and reconnection');
-}finally{await browser?.close();server.kill()}
+}finally{await browser?.close();await stopServer()}
