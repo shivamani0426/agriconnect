@@ -46,5 +46,33 @@ do $$ declare r jsonb;begin
  assert (select available_kg from public.v2_catalogue() where lot_id=current_setting('test.wa_lot')::uuid)=10;
  assert (select count(*) from private.v2_checkouts where customer_id=auth.uid())=1;
 end $$;
+-- Test a cart spanning more than one native WhatsApp menu.
+do $$
+declare r jsonb; old_action text; mid text; l uuid; n integer; rev bigint;
+begin
+ perform set_config('request.jwt.claim.sub','080e0000-0000-4000-8000-000000000001',true);
+ for n in 1..6 loop
+  l:=public.v2_publish_lot('Cart item '||n,'A',current_date,1000,10,gen_random_uuid());
+  perform set_config('request.jwt.claim.sub','080e0000-0000-4000-8000-000000000002',true);
+  rev:=(public.v2_cart()->>'revision')::bigint;
+  perform public.v2_cart_set(l,1,1000,rev);
+  perform set_config('request.jwt.claim.sub','080e0000-0000-4000-8000-000000000001',true);
+ end loop;
+ perform set_config('request.jwt.claim.sub','080e0000-0000-4000-8000-000000000002',true);
+ r:=pg_temp.wa_step('919000008002','','guide','HI');
+ r:=pg_temp.wa_step('919000008002','cart');
+ assert r->>'body' like '%6 items%','Cart count missing';
+ assert (r->>'body') like '%Subtotal: ₹60%','Full subtotal missing';
+ r:=pg_temp.wa_step('919000008002','cart');
+ assert (r->>'body') like '%6 items%','Second page lost total count';
+ assert jsonb_array_length(r->'list')=4,'Second page should have two products, checkout and home';
+ r:=pg_temp.wa_step('919000008002','cartitem');
+ old_action:=r->'buttons'->1->>'id';
+ r:=pg_temp.wa_step('919000008002','remove','button');
+ assert jsonb_array_length(public.v2_cart()->'lines')=5;
+ mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
+ assert public.v2_wa_prepare(mid,'919000008002','button',old_action);
+ assert jsonb_array_length(public.v2_cart()->'lines')=5,'Stale tap removed another line';
+end $$;
 rollback;
 \echo PASS 08G: photo card, opaque taps, shared cart, checkout and cancellation
