@@ -13,6 +13,7 @@ let accountRole='manager';
 let failWorkspaceLoad=true,failOrdersLoad=true;
 const orderIssue={category:'not_received',details:'The test delivery did not arrive.',status:'open',resolution:null};
 const order={id:'08410000-0000-4000-8000-000000000001',created_at:'2026-11-29T00:00:00Z',status:'arrived',seller_name:'Local Test Farm',address:'Demo address',gross_paise:3000,farmer_paise:3000,platform_paise:0,payment_status:'simulated_paid',lines:[],dispute:orderIssue};
+order.events=[{status:'arrived',created_at:'2026-11-29T02:30:00Z'}];
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});
@@ -143,9 +144,14 @@ try{
  assert.equal(await page.getByText('No orders yet.',{exact:true}).count(),0);
  await page.getByRole('button',{name:'Refresh orders'}).click();
  await page.getByText(orderIssue.details,{exact:true}).waitFor();
+ await page.getByText('Respond to the reported issue below.',{exact:true}).waitFor();
+ const currentStage=page.getByRole('list',{name:'Order timeline'}).locator('[aria-current="step"]');
+ assert.match(await currentStage.innerText(),/Arrived/);
+ assert.equal(await currentStage.locator('time').getAttribute('datetime'),order.events[0].created_at);
  await page.getByLabel('Response to customer').fill('I can arrange another delivery.');
  await page.getByRole('button',{name:'Send proposed resolution'}).click();
  await page.getByText('Order issue awaiting customer decision: Order not received.').waitFor();
+ await page.getByText('Waiting for the customer to review your response.',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:500});
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await page.waitForFunction(()=>window.scrollY>0);

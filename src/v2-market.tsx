@@ -2,14 +2,55 @@ import React,{useEffect,useRef,useState} from 'react';
 import {client,result} from './api';
 import {ProduceArt} from './ui';
 import {orderIssueLabels,type OrderIssue} from './v2-order-issues';
+import './order-tracking.css';
 const money=(p:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(p/100);
 type Product={lot_id:string;seller_id:string;seller_name:string;crop:string;declared_grade:string;price_paise_per_kg:number;available_kg:number;has_photo:boolean};
 type Line={lot_id:string;crop:string;seller_name:string;quantity_kg:number;quoted_price:number;current_price:number;available_kg:number;published:boolean};
 type Cart={revision:number;lines:Line[]};
 type CheckoutAttempt={key:string;revision:number;address?:string};
 type OrderLine={id:string;crop:string;quantity_kg:number;gross_paise:number;stars:number|null};
-type Order={id:string;created_at:string;status:string;seller_name:string;address:string|null;gross_paise:number;farmer_paise:number;platform_paise:number;payment_status:string;lines:OrderLine[];dispute?:OrderIssue|null};
+type OrderEvent={status:string;created_at:string};
+type Order={id:string;created_at:string;status:string;seller_name:string;address:string|null;gross_paise:number;farmer_paise:number;platform_paise:number;payment_status:string;lines:OrderLine[];dispute?:OrderIssue|null;events?:OrderEvent[]};
 type OrderCursor=Pick<Order,'id'|'created_at'>;
+type OrderStage={status:string;label:string;farmerAction?:string;farmerPrompt:string;customerPrompt:string};
+const orderStages:OrderStage[]=[
+ {status:'pending',label:'Placed',farmerAction:'Accept order',farmerPrompt:'Accept the order to start preparing it.',customerPrompt:'Waiting for the farmer to accept the order.'},
+ {status:'accepted',label:'Accepted',farmerAction:'Mark packed',farmerPrompt:'Pack the produce and mark the order as packed.',customerPrompt:'The farmer is preparing your order.'},
+ {status:'packed',label:'Packed',farmerAction:'Dispatch',farmerPrompt:'Mark the order as dispatched when it leaves the farm.',customerPrompt:'The farmer will dispatch your order next.'},
+ {status:'dispatched',label:'Dispatched',farmerAction:'Mark arrived',farmerPrompt:'Mark the order as arrived once it reaches the customer.',customerPrompt:'Your order is on its way.'},
+ {status:'arrived',label:'Arrived',farmerPrompt:'Waiting for the customer to confirm receipt.',customerPrompt:'Confirm receipt once you have the produce.'},
+ {status:'delivered',label:'Receipt confirmed',farmerPrompt:'The customer confirmed receipt.',customerPrompt:'You confirmed receipt.'}
+];
+const paymentStatusLabels:Record<string,string>={simulated_paid:'Demo payment recorded',simulated_refunded:'Demo refund recorded'};
+const orderTime=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short'});
+
+function orderNextStep(stage:OrderStage,farmer:boolean,issue?:OrderIssue|null){
+ if(issue?.status==='open')return farmer?'Respond to the reported issue below.':'Waiting for the farmer to respond to your issue.';
+ if(issue?.status==='responded')return farmer?'Waiting for the customer to review your response.':'Review the farmer’s response and choose how to continue.';
+ return farmer?stage.farmerPrompt:stage.customerPrompt;
+}
+
+function OrderActivity({order,current}:{order:Order;current:number}){
+ const timestamps=new Map((order.events??[]).map(event=>[event.status,event.created_at]));
+ if(!timestamps.has('pending'))timestamps.set('pending',order.created_at);
+ const cancelled=order.status==='cancelled';
+ const steps=cancelled?[
+  ...orderStages.filter(stage=>timestamps.has(stage.status)),
+  {status:'cancelled',label:'Cancelled'}
+ ]:orderStages;
+ const active=cancelled?steps.length-1:current;
+ return <ol className="order-activity" aria-label="Order timeline">
+  {steps.map((step,i)=>{
+   const time=timestamps.get(step.status);
+   return <li key={step.status} data-stage={i<active?'complete':i===active?'current':'upcoming'} aria-current={i===active?'step':undefined}>
+    <span className="order-activity-marker" aria-hidden="true">{i<active?'✓':''}</span>
+    <div><span className="order-activity-label">{step.label}</span>
+     {time&&<time dateTime={time}>{orderTime.format(new Date(time))}</time>}
+    </div>
+   </li>;
+  })}
+ </ol>;
+}
 const cataloguePageSize=50;
 const orderPageSize=25;
 type Rankings={top_selling:{seller_id:string;display_name:string;delivered_orders:number}[];top_rated:{seller_id:string;display_name:string;rating:number;buyers:number}[]};
@@ -191,8 +232,29 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  {earn&&<p>Simulated delivered earnings: {money(earn.delivered_paise)} · Pending: {money(earn.pending_paise)} · Cancelled: {money(earn.cancelled_paise)}</p>}
  {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
  {!ordersLoaded&&!error&&<p role="status">Loading orders…</p>}{ordersLoaded&&!orders.length&&<p>No orders yet.</p>}
- {orders.map(o=>{const next=({pending:'accepted',accepted:'packed',packed:'dispatched',dispatched:'arrived'} as Record<string,string>)[o.status];const onHold=o.dispute!=null&&o.dispute.status!=='resolved';return <article key={o.id} className="panel"><h3>Order #{o.id.slice(0,8)} · {o.seller_name}</h3><p>{o.status} · {o.payment_status.replaceAll('_',' ')}</p>{o.address&&<p>Delivery: {o.address}</p>}<p>Total: {money(o.gross_paise)}{farmer?' · Farmer share '+money(o.farmer_paise):''}</p>{o.dispute&&<p role={onHold?'status':undefined}>Order issue {o.dispute.status==='open'?'awaiting farmer response':o.dispute.status==='responded'?'awaiting customer decision':'resolved'}: {orderIssueLabels[o.dispute.category]}.</p>}{o.dispute&&<p>{o.dispute.details}</p>}{o.dispute?.resolution&&<p>Farmer response: {o.dispute.resolution}</p>}{(o.lines??[]).map(l=><div key={l.id}><p>{l.crop} · {l.quantity_kg} kg · {money(l.gross_paise)}</p>{l.stars!==null?<p>Verified buyer rating: {l.stars}/5</p>:!farmer&&!onHold&&o.status==='delivered'&&<form onSubmit={e=>{e.preventDefault();const stars=Number(new FormData(e.currentTarget).get('stars'));void act(async()=>{await rpc('v2_review',{p_line:l.id,p_stars:stars});await refresh()})}}><label>Rate after using the produce<select name="stars" required defaultValue=""><option value="" disabled>Choose rating</option>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</select></label><button disabled={busy}>Submit verified review</button></form>}</div>)}
- {farmer&&next&&<button disabled={busy} onClick={()=>transition(o.id,next)}>{({accepted:'Accept order',packed:'Mark packed',dispatched:'Dispatch',arrived:'Mark arrived'} as Record<string,string>)[next]}</button>}{!farmer&&!onHold&&o.status==='arrived'&&<button disabled={busy} onClick={()=>{if(confirm('Confirm you have received the produce?'))transition(o.id,'delivered')}}>Confirm receipt</button>}{(farmer?['pending','accepted','packed']:['pending','accepted']).includes(o.status)&&<button className="quiet" disabled={busy} onClick={()=>{if(confirm('Cancel this order and restore its stock?'))transition(o.id,'cancelled')}}>Cancel order</button>}{!farmer&&!o.dispute&&['dispatched','arrived','delivered'].includes(o.status)&&<details>
+ {orders.map((o,index)=>{
+  const step=orderStages.findIndex(stage=>stage.status===o.status);
+  const stage=orderStages[step];
+  const next=stage?.farmerAction?orderStages[step+1]:undefined;
+  const onHold=o.dispute!=null&&o.dispute.status!=='resolved';
+  const updatedAt=o.events?.at(-1)?.created_at??o.created_at;
+  return <article key={o.id} className="panel direct-order-card">
+  <div className="order-tracking-header">
+   <div><h3>Order #{o.id.slice(0,8)} · {o.seller_name}</h3>
+    <p>Last update <time dateTime={updatedAt}>{orderTime.format(new Date(updatedAt))}</time></p>
+   </div>
+   <strong className="tag" data-order-status={o.status}>{stage?.label??(o.status==='cancelled'?'Cancelled':'Status unavailable')}</strong>
+  </div>
+  <div className="order-tracking-grid">
+   <div className="order-tracking-main">
+    {stage&&<p className="order-tracking-next" data-issue-hold={onHold}>{orderNextStep(stage,farmer,o.dispute)}</p>}
+    {onHold&&o.status==='arrived'&&<p>Receipt confirmation is paused while this issue is open.</p>}
+    {onHold&&o.status==='delivered'&&<p>Ratings are paused while this issue is open.</p>}
+  {o.dispute&&<p role={onHold?'status':undefined}>Order issue {o.dispute.status==='open'?'awaiting farmer response':o.dispute.status==='responded'?'awaiting customer decision':'resolved'}: {orderIssueLabels[o.dispute.category]}.</p>}
+  {o.dispute&&<p>{o.dispute.details}</p>}
+  {o.dispute?.resolution&&<p>Farmer response: {o.dispute.resolution}</p>}
+  {(o.lines??[]).map(l=><div key={l.id}><p>{l.crop} · {l.quantity_kg} kg · {money(l.gross_paise)}</p>{l.stars!==null?<p>Verified buyer rating: {l.stars}/5</p>:!farmer&&!onHold&&o.status==='delivered'&&<form onSubmit={e=>{e.preventDefault();const stars=Number(new FormData(e.currentTarget).get('stars'));void act(async()=>{await rpc('v2_review',{p_line:l.id,p_stars:stars});await refresh()})}}><label>Rate after using the produce<select name="stars" required defaultValue=""><option value="" disabled>Choose rating</option>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</select></label><button disabled={busy}>Submit verified review</button></form>}</div>)}
+ {farmer&&next&&<button disabled={busy} onClick={()=>transition(o.id,next.status)}>{stage.farmerAction}</button>}{!farmer&&!onHold&&o.status==='arrived'&&<button disabled={busy} onClick={()=>{if(confirm('Confirm you have received the produce?'))transition(o.id,'delivered')}}>Confirm receipt</button>}{(farmer?['pending','accepted','packed']:['pending','accepted']).includes(o.status)&&<button className="quiet" disabled={busy} onClick={()=>{if(confirm('Cancel this order and restore its stock?'))transition(o.id,'cancelled')}}>Cancel order</button>}{!farmer&&!o.dispute&&['dispatched','arrived','delivered'].includes(o.status)&&<details>
   <summary>Report an order issue</summary>
   <form className="commerce" onSubmit={e=>{e.preventDefault();const fields=new FormData(e.currentTarget);void act(async()=>{
    await rpc('v2_open_order_dispute',{p_order:o.id,p_category:fields.get('category'),p_details:fields.get('details')});
@@ -214,6 +276,19 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
   <button disabled={busy} onClick={()=>decideResponse(o,true)}>Accept resolution</button>
   <button className="quiet" disabled={busy} onClick={()=>decideResponse(o,false)}>Ask farmer to respond again</button>
  </div>}
+   </div>
+   <div className="order-tracking-side">
+    {(stage||o.status==='cancelled')&&<details className="order-tracking-timeline" open={index===0}>
+     <summary>Delivery timeline</summary><OrderActivity order={o} current={step}/>
+    </details>}
+    <div className="order-tracking-facts">
+     <span>Total</span><strong>{money(o.gross_paise)}</strong>
+     {farmer&&<><span>Farmer share</span><strong>{money(o.farmer_paise)}</strong></>}
+     <p>{paymentStatusLabels[o.payment_status]??'Demo payment status unavailable'}</p>
+     {o.address&&<><span>Delivery address</span><p>{o.address}</p></>}
+    </div>
+   </div>
+  </div>
  </article>})}
  {(cursors.length>1||more)&&<nav className="actions" aria-label="Order history pages">
   <button className="quiet" disabled={busy||cursors.length===1} onClick={()=>void act(()=>showPage(cursors.slice(0,-1)))}>Newer orders</button>
