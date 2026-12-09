@@ -33,7 +33,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261209160430_v2_whatsapp_custom_quantity.sql
 \ir ../../supabase/releases/v2/20261209161237_v2_retire_operator_access.sql
 \ir ../../supabase/releases/v2/20261209162214_v2_web_photo_cleanup.sql
-\ir ../../supabase/releases/v2/20261209163355_v2_legacy_account_onboarding.sql
+\ir ../../supabase/releases/v2/20261209190324_v2_legacy_account_onboarding.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
