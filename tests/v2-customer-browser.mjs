@@ -10,7 +10,7 @@ const session={access_token:token,refresh_token:'mock-refresh',token_type:'beare
 const products=[{lot_id:'08200000-0000-4000-8000-000000000011',seller_id:'08200000-0000-4000-8000-000000000021',seller_name:'Farm A',crop:'Tomatoes',declared_grade:'A',price_paise_per_kg:3000,available_kg:10,has_photo:false},{lot_id:'08200000-0000-4000-8000-000000000012',seller_id:'08200000-0000-4000-8000-000000000022',seller_name:'Farm B',crop:'Carrots',declared_grade:'A',price_paise_per_kg:4000,available_kg:10,has_photo:false}];
 const listings=[
  ...products,
- ...Array.from({length:49},(_,i)=>({...products[0],lot_id:'lot-'+String(i).padStart(2,'0'),crop:'Demo lot '+i})),
+ ...Array.from({length:49},(_,i)=>({...products[0],lot_id:'lot-'+String(i).padStart(2,'0'),crop:'Demo lot '+i,has_photo:i===20})),
  {...products[0],lot_id:'zz-rare',seller_name:'Hill Farm',crop:'Dragon fruit'}
 ];
 const demoTime='2026-11-28T00:00:00.123456+00:00';
@@ -20,10 +20,13 @@ const oldOrders=Array.from({length:24},(_,i)=>({
  payment_status:'simulated_paid',lines:[]
 }));
 let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
+const photoPath='/object/sign/v2-produce-photos/farm/photo.png';
+let photoLookups=0,photoSigns=0;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const png=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]),'base64');
  await page.addInitScript(s=>localStorage.setItem('sb-v2-buy-test-auth-token',JSON.stringify(s)),session);
  await page.route(host+'/**',async route=>{
  const req=route.request(),p=new URL(req.url()).pathname;
@@ -33,6 +36,19 @@ try{
  if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
  if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
+ if(p.endsWith('/rpc/v2_photo_path')){
+  assert.deepEqual(req.postDataJSON(),{p_id:'lot-20'});
+  photoLookups++;
+  return send('farm/photo.png');
+ }
+ if(p==='/storage/v1'+photoPath){
+  if(req.method()==='POST'){
+   photoSigns++;
+   return send({signedURL:photoPath+'?token=signed-'+photoSigns});
+  }
+  if(new URL(req.url()).searchParams.get('token')==='signed-1')return send({message:'Expired link'},403);
+  return route.fulfill({status:200,contentType:'image/png',body:png});
+ }
  if(p.endsWith('/rpc/v2_search_catalogue')){
   const b=req.postDataJSON();
   return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&
@@ -76,6 +92,15 @@ try{
  await page.getByRole('heading',{name:'Tomatoes',exact:true}).waitFor();
  for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width)}
  await page.setViewportSize({width:390,height:844});
+ const photoListing=page.getByRole('heading',{name:'Demo lot 20',exact:true});
+ await photoListing.waitFor();
+ assert.equal(photoLookups,0);
+ await photoListing.scrollIntoViewIfNeeded();
+ const photo=page.getByRole('img',{name:'Demo lot 20 from Farm A'});
+ await photo.waitFor();
+ await page.waitForFunction(()=>document.querySelector('img[alt="Demo lot 20 from Farm A"]')?.naturalWidth>0);
+ assert.equal(photoSigns,2);
+ assert.equal(await photo.getAttribute('src'),host+'/storage/v1'+photoPath+'?token=signed-2');
  const rare=page.getByRole('heading',{name:'Dragon fruit',exact:true});
  assert.equal(await rare.count(),0,'Later listing should require search or pagination');
  await page.getByLabel('Search produce or farmer').fill('Hill Farm');

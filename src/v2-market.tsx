@@ -32,9 +32,42 @@ function useActions(uid:string){
  return {busy,error,notice,setNotice,act};
 }
 function ProductPhoto({p}:{p:Product}){
- const [url,setUrl]=useState(''),[failed,setFailed]=useState(false);
- useEffect(()=>{let active=true;setUrl('');setFailed(false);if(p.has_photo)void (async()=>{try{const path=await rpc<string|null>('v2_photo_path',{p_id:p.lot_id});if(!path)return;const data=await result(client().storage.from('v2-produce-photos').createSignedUrl(path,120));if(active&&data?.signedUrl)setUrl(data.signedUrl)}catch{if(active)setFailed(true)}})();return()=>{active=false}},[p.lot_id,p.has_photo]);
- return url&&!failed?<img loading="lazy" className="crop-photo" src={url} alt={p.crop+' from '+p.seller_name} onError={()=>setFailed(true)}/>:<><ProduceArt crop={p.crop}/><small>{p.has_photo?'Photo unavailable · illustration':'Illustration · no farmer photo'}</small></>;
+ const container=useRef<HTMLDivElement>(null);
+ const [url,setUrl]=useState(''),[failed,setFailed]=useState(false),[retry,setRetry]=useState(false);
+ useEffect(()=>{
+  setUrl('');setFailed(false);
+  if(!p.has_photo)return;
+  let active=true;
+  async function load(){
+   try{
+    const path=await rpc<string|null>('v2_photo_path',{p_id:p.lot_id});
+    if(!active)return;
+    if(!path)throw new Error('Photo unavailable');
+    const data=await result(client().storage.from('v2-produce-photos').createSignedUrl(path,120));
+    if(!data?.signedUrl)throw new Error('Photo unavailable');
+    if(active)setUrl(data.signedUrl);
+   }catch{if(active)setFailed(true);}
+  }
+  const node=container.current;
+  if(!node||typeof IntersectionObserver==='undefined'){
+   void load();
+   return ()=>{active=false;};
+  }
+  const observer=new IntersectionObserver(entries=>{
+   if(!entries.some(entry=>entry.isIntersecting))return;
+   observer.disconnect();
+   void load();
+  },{rootMargin:'300px'});
+  observer.observe(node);
+  return ()=>{active=false;observer.disconnect();};
+ },[p.lot_id,p.has_photo,retry]);
+ return <div ref={container}>{p.has_photo&&url&&!failed?
+  <img className="crop-photo" src={url} alt={p.crop+' from '+p.seller_name} onError={()=>{
+   if(retry)setFailed(true);
+   else{setUrl('');setRetry(true);}
+  }}/>:
+  <><ProduceArt crop={p.crop}/>{(!p.has_photo||failed)&&<small>{p.has_photo?'Photo unavailable · illustration':'Illustration · no farmer photo'}</small>}</>
+ }</div>;
 }
 export function CustomerMarket({uid}:{uid:string}){
  const storageKey='agriconnect:checkout:'+uid;

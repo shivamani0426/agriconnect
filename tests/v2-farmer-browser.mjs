@@ -7,7 +7,7 @@ const uid='080b0000-0000-4000-8000-000000000001',sid='080b0000-0000-4000-8000-00
 const user={id:uid,aud:'authenticated',role:'authenticated',email:'test@example.invalid',app_metadata:{provider:'email'},user_metadata:{},created_at:new Date().toISOString()};
 const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
 const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
-let browser,seller=null,lots=[],attempts=[],legacyCalls=[];
+let browser,seller=null,lots=[],attempts=[],uploads=[],legacyCalls=[];
 const orderIssue={category:'not_received',details:'The test delivery did not arrive.',status:'open',resolution:null};
 const order={id:'08410000-0000-4000-8000-000000000001',created_at:'2026-11-29T00:00:00Z',status:'arrived',seller_name:'Local Test Farm',address:'Demo address',gross_paise:3000,farmer_paise:3000,platform_paise:0,payment_status:'simulated_paid',lines:[],dispute:orderIssue};
 try{
@@ -35,9 +35,16 @@ try{
   if(p.endsWith('/rpc/v2_my_seller'))return send(seller?[seller]:[]);
   if(p.endsWith('/rpc/v2_my_inventory'))return send(lots);
   if(p.endsWith('/rpc/v2_register_seller')){seller={id:sid,display_name:req.postDataJSON().p_name};return send(sid)}
+  if(p.startsWith('/storage/v1/object/v2-produce-photos/')){
+   assert.equal(req.method(),'POST');
+   assert.equal(req.headers()['x-upsert'],'false');
+   const path=p.slice('/storage/v1/object/v2-produce-photos/'.length);
+   uploads.push(path);
+   return send({Key:'v2-produce-photos/'+path});
+  }
   if(p.endsWith('/rpc/v2_publish_lot')){
    const b=req.postDataJSON();attempts.push(b);
-   if(!lots.length)lots=[{lot_id:lid,crop:b.p_crop,grade:b.p_grade,harvest_date:b.p_date,price_paise_per_kg:b.p_price,total_kg:b.p_quantity,available_kg:b.p_quantity,reserved_kg:0,delivered_kg:0,published:true,photo_path:null}];
+   if(!lots.length)lots=[{lot_id:lid,crop:b.p_crop,grade:b.p_grade,harvest_date:b.p_date,price_paise_per_kg:b.p_price,total_kg:b.p_quantity,available_kg:b.p_quantity,reserved_kg:0,delivered_kg:0,published:true,photo_path:b.p_photo}];
    if(attempts.length===1)return send({message:'Temporary network error',code:'TEST'},503);
    assert.equal(b.p_request,attempts[0].p_request);return send(lid);
   }
@@ -54,11 +61,26 @@ try{
  await page.getByLabel('Quantity (kg)').fill('10');
  await page.getByLabel('Price (₹/kg)').fill('30');
  await page.getByLabel('I own this produce and confirm these details are accurate.').check();
+ const photoInput=page.getByLabel('Actual produce photo (optional)');
+ const file={name:'tomatoes.png',mimeType:'image/png'};
+ await photoInput.setInputFiles({...file,buffer:Buffer.from('not a PNG')});
+ await page.getByRole('button',{name:'Publish directly'}).click();
+ await page.getByRole('alert').filter({hasText:'This file does not match its image type'}).waitFor();
+ await photoInput.setInputFiles({...file,buffer:Buffer.from([137,80,78,71,13,10,26,10])});
+ await page.getByRole('button',{name:'Publish directly'}).click();
+ await page.getByRole('alert').filter({hasText:'This photo could not be opened'}).waitFor();
+ assert.deepEqual(uploads,[]);
+ assert.deepEqual(attempts,[]);
+ const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
+ await photoInput.setInputFiles({...file,buffer:Buffer.from(png,'base64')});
  await page.getByRole('button',{name:'Publish directly'}).click();
  await page.getByRole('alert').filter({hasText:'Temporary network error'}).waitFor();
  await page.getByRole('button',{name:'Publish directly'}).click();
  await page.getByRole('heading',{name:'My inventory',exact:true}).waitFor();
  assert.equal(attempts.length,2);assert.equal(attempts[0].p_request,attempts[1].p_request);
+ assert.deepEqual(uploads,[sid+'/'+attempts[0].p_request+'.png']);
+ assert.equal(attempts[0].p_photo,uploads[0]);
+ assert.equal(attempts[1].p_photo,uploads[0]);
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'My inventory',exact:true})}).last();
  await inventory.getByLabel('Price (₹/kg)').fill('32');
  await inventory.getByLabel('Visible in marketplace').uncheck();
