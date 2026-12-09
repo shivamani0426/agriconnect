@@ -16,6 +16,11 @@ Web checkout can retry after a page reload in the same tab. The browser
 stores the request ID and cart revision for the signed-in customer; the
 customer re-enters the demo address after reloading.
 
+Marketplace search covers all published in-stock listings by crop or farmer.
+Web and WhatsApp order history use the checkout timestamp and order ID together
+as the cursor, including for orders created in the same multi-farmer checkout.
+The WhatsApp menu can open a visible order from any history page.
+
 ## Product direction
 Two trading participants: independent farmer sellers and customers. No FPO manager approval, stock pooling across sellers, or intermediary commission. A secure operator workspace is not a trading participant. All farmers share one searchable marketplace, not one writable stock balance. Every lot carries a stable public seller ID, public farmer name, declared grade, price, quantity, harvest date and optional actual produce photo. Seller authorization uses server-controlled identity, never client metadata.
 

@@ -8,6 +8,17 @@ const user={id:uid,aud:'authenticated',role:'authenticated',email:'buyer@example
 const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
 const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
 const products=[{lot_id:'08200000-0000-4000-8000-000000000011',seller_id:'08200000-0000-4000-8000-000000000021',seller_name:'Farm A',crop:'Tomatoes',declared_grade:'A',price_paise_per_kg:3000,available_kg:10,has_photo:false},{lot_id:'08200000-0000-4000-8000-000000000012',seller_id:'08200000-0000-4000-8000-000000000022',seller_name:'Farm B',crop:'Carrots',declared_grade:'A',price_paise_per_kg:4000,available_kg:10,has_photo:false}];
+const listings=[
+ ...products,
+ ...Array.from({length:49},(_,i)=>({...products[0],lot_id:'lot-'+String(i).padStart(2,'0'),crop:'Demo lot '+i})),
+ {...products[0],lot_id:'zz-rare',seller_name:'Hill Farm',crop:'Dragon fruit'}
+];
+const demoTime='2026-11-28T00:00:00.123456+00:00';
+const oldOrders=Array.from({length:24},(_,i)=>({
+ id:'old-'+String(i).padStart(2,'0'),created_at:'2026-11-26T00:00:00+00:00',
+ seller_name:'Earlier farm',status:'delivered',address:null,gross_paise:100,
+ payment_status:'simulated_paid',lines:[]
+}));
 let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
@@ -23,7 +34,11 @@ try{
  if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
  if(p.endsWith('/rpc/v2_is_operator'))return send(false);
- if(p.endsWith('/rpc/v2_catalogue'))return send(products);
+ if(p.endsWith('/rpc/v2_search_catalogue')){
+  const b=req.postDataJSON();
+  return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&
+   (row.crop+' '+row.seller_name).toLowerCase().includes(b.p_query.toLowerCase())).slice(0,b.p_limit));
+ }
  if(p.endsWith('/rpc/v2_cart'))return send(cart);
  if(p.endsWith('/rpc/v2_cart_set')){const b=req.postDataJSON();assert.equal(b.p_revision,cart.revision);const product=products.find(x=>x.lot_id===b.p_lot);assert.ok(product);cart.lines=cart.lines.filter(x=>x.lot_id!==b.p_lot);if(b.p_qty)cart.lines.push({...product,quantity_kg:b.p_qty,quoted_price:b.p_price,current_price:b.p_price,published:true});cart.revision++;return send(null)}
  if(p.endsWith('/rpc/v2_checkout')){
@@ -31,11 +46,19 @@ try{
   checkoutCalls.push(b);
   if(checkoutCalls.length>1){assert.deepEqual(b,checkoutCalls[0]);return send('checkout-test');}
   assert.equal(cart.lines.length,2);assert.equal(b.p_revision,cart.revision);assert.equal(b.p_address,'Demo test address');
-  orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),status:'pending',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));
+  orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),created_at:demoTime,status:'pending',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));
   cart={revision:cart.revision+1,lines:[]};
   return route.abort('failed');
  }
- if(p.endsWith('/rpc/v2_orders'))return send(orders);
+ if(p.endsWith('/rpc/v2_order_history')){
+  const b=req.postDataJSON();
+  if(b.p_before){
+   assert.equal(b.p_before,oldOrders[22].created_at);
+   assert.equal(b.p_after_id,oldOrders[22].id);
+  }
+  return send([...orders,...oldOrders].filter(o=>!b.p_before||o.created_at<b.p_before||
+   (o.created_at===b.p_before&&o.id>b.p_after_id)).slice(0,b.p_limit));
+ }
  if(p.endsWith('/rpc/v2_transition')){const b=req.postDataJSON();assert.equal(b.p_next,'cancelled');const o=orders.find(x=>x.id===b.p_order);assert.ok(o);o.status='cancelled';o.payment_status='simulated_refunded';return send(null)}
  unexpected.push(p);return send([]);
  });
@@ -43,6 +66,16 @@ try{
  await page.getByRole('heading',{name:'Tomatoes',exact:true}).waitFor();
  for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width)}
  await page.setViewportSize({width:390,height:844});
+ const rare=page.getByRole('heading',{name:'Dragon fruit',exact:true});
+ assert.equal(await rare.count(),0,'Later listing should require search or pagination');
+ await page.getByLabel('Search produce or farmer').fill('Hill Farm');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await rare.waitFor();
+ assert.equal(await page.getByRole('heading',{name:'Tomatoes',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Clear search'}).click();
+ await rare.waitFor({state:'detached'});
+ await page.getByRole('button',{name:'Load more',exact:true}).click();
+ await rare.waitFor();
  for(const crop of ['Tomatoes','Carrots']){await page.locator('article').filter({has:page.getByRole('heading',{name:crop,exact:true})}).getByRole('button',{name:'Add to cart'}).click();await page.getByText('Cart updated.',{exact:true}).waitFor();}
  await page.getByRole('button',{name:'Cart (2)',exact:true}).click();
  await page.getByRole('heading',{name:'Your shared cart'}).waitFor();
@@ -62,6 +95,11 @@ try{
  await page.getByRole('heading',{name:/Order #order-1/}).waitFor();
  assert.equal(checkoutCalls.length,2);assert.equal(orders.length,2);
  assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),storageKey),null);
+ await page.getByRole('button',{name:'Older orders',exact:true}).click();
+ await page.getByRole('heading',{name:'Order #old-23 · Earlier farm'}).waitFor();
+ assert.equal(await page.getByRole('heading',{name:/Order #order-1/}).count(),0);
+ await page.getByRole('button',{name:'Newer orders',exact:true}).click();
+ await page.getByRole('heading',{name:/Order #order-1/}).waitFor();
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Cancel order',exact:true}).first().click();
  await page.getByText('cancelled · simulated refunded',{exact:true}).waitFor();

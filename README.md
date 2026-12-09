@@ -15,7 +15,7 @@ npm test
 npm run build
 ```
 
-The frontend needs the active 2.0 database functions. On a **fresh development project**, apply `supabase/migrations/` in filename order, then apply each file in `supabase/releases/v2/` in its own transaction, also in filename order. The release files reproduce the two recorded production cutover migrations. The SQL in `supabase/v2/` contains the earlier development stages used by the original integration tests. Applying both sets would define the marketplace twice.
+The frontend needs the active 2.0 database functions. On a **fresh development project**, apply `supabase/migrations/` in filename order, then apply each file in `supabase/releases/v2/` in its own transaction, also in filename order. The release directory includes the original cutover and subsequent updates. For an existing 2.0 project, check its recorded migrations and apply only the missing updates before deploying the matching frontend. The SQL in `supabase/v2/` contains the earlier development stages used by the original integration tests. Applying both sets would define the marketplace twice.
 
 The activation archives the legacy FPO write workflow and refuses to proceed while legacy orders or stock reservations are unresolved. For any populated database, review its migration history and the [cutover and rollback gates](docs/v2-architecture.md#migration-and-rollback-gates) before activation. The [06G runbook](docs/release-06g.md) covers earlier WhatsApp infrastructure and operations. GitHub Actions rehearses the 2.0 cutover on disposable PostgreSQL.
 
