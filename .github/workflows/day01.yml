@@ -13,6 +13,8 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+        env:
+          VITE_AGRICONNECT_V2_PREVIEW: 'true'
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser-smoke.mjs

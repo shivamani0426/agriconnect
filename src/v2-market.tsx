@@ -5,10 +5,20 @@ const money=(p:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency
 type Product={lot_id:string;seller_id:string;seller_name:string;crop:string;declared_grade:string;price_paise_per_kg:number;available_kg:number;has_photo:boolean};
 type Line={lot_id:string;crop:string;seller_name:string;quantity_kg:number;quoted_price:number;current_price:number;available_kg:number;published:boolean};
 type Cart={revision:number;lines:Line[]};
+type CheckoutAttempt={key:string;revision:number;address?:string};
 type OrderLine={id:string;crop:string;quantity_kg:number;gross_paise:number;stars:number|null};
 type Order={id:string;status:string;seller_name:string;address:string|null;gross_paise:number;farmer_paise:number;platform_paise:number;payment_status:string;lines:OrderLine[]};
 type Rankings={top_selling:{seller_id:string;display_name:string;delivered_orders:number}[];top_rated:{seller_id:string;display_name:string;rating:number;buyers:number}[]};
 const rpc=async<T,>(name:string,args:Record<string,unknown>={})=>await result(client().rpc(name,args)) as T;
+function restoreCheckout(storageKey:string):CheckoutAttempt|null{
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(storageKey)??'null');
+  if(typeof saved?.key==='string'&&/^[a-f0-9-]{36}$/i.test(saved.key)&&Number.isSafeInteger(saved.revision)&&saved.revision>=0){
+   return {key:saved.key,revision:saved.revision};
+  }
+ }catch{/* Recoverable only while mounted if browser storage is unavailable. */}
+ return null;
+}
 function useActions(uid:string){
  const lock=useRef(false),live=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -23,23 +33,61 @@ function ProductPhoto({p}:{p:Product}){
  return url&&!failed?<img loading="lazy" className="crop-photo" src={url} alt={p.crop+' from '+p.seller_name} onError={()=>setFailed(true)}/>:<><ProduceArt crop={p.crop}/><small>{p.has_photo?'Photo unavailable · illustration':'Illustration · no farmer photo'}</small></>;
 }
 export function CustomerMarket({uid}:{uid:string}){
- const [tab,setTab]=useState('market'),[products,setProducts]=useState<Product[]>([]),[cart,setCart]=useState<Cart>({revision:0,lines:[]}),[query,setQuery]=useState(''),[more,setMore]=useState(false),[address,setAddress]=useState('');
+ const storageKey='agriconnect:checkout:'+uid;
+ const [savedCheckout]=useState(()=>restoreCheckout(storageKey));
+ const attempt=useRef<CheckoutAttempt|null>(savedCheckout);
+ const [tab,setTab]=useState(savedCheckout?'cart':'market'),[products,setProducts]=useState<Product[]>([]),[cart,setCart]=useState<Cart>({revision:0,lines:[]}),[query,setQuery]=useState(''),[more,setMore]=useState(false),[address,setAddress]=useState('');
  const [rank,setRank]=useState<Rankings>({top_selling:[],top_rated:[]});
- const attempt=useRef<{key:string;revision:number;address:string}|null>(null);
  const {busy,error,notice,setNotice,act}=useActions(uid);
  async function refresh(){const [p,c]=await Promise.all([rpc<Product[]>('v2_catalogue',{p_after:null,p_limit:50}),rpc<Cart>('v2_cart')]);setProducts(p);setMore(p.length===50);setCart(c)}
  useEffect(()=>{void act(refresh)},[]);
  const total=cart.lines.reduce((n,l)=>n+Math.round(l.quantity_kg*l.quoted_price),0);
  const stale=cart.lines.some(l=>!l.published||Number(l.available_kg)<Number(l.quantity_kg)||l.current_price!==l.quoted_price);
  function setLine(id:string,qty:number,price:number){void act(async()=>{if(attempt.current)throw new Error('Retry the previous checkout before editing your cart.');await rpc('v2_cart_set',{p_lot:id,p_qty:qty,p_price:price,p_revision:cart.revision});setCart(await rpc<Cart>('v2_cart'));setNotice('Cart updated.')})}
- function checkout(e:React.FormEvent<HTMLFormElement>){e.preventDefault();void act(async()=>{if(!attempt.current){if(stale||!cart.lines.length)throw new Error('Refresh your cart first.');attempt.current={key:crypto.randomUUID(),revision:cart.revision,address:address.trim()}}const a=attempt.current;const response=await client().rpc('v2_checkout',{p_request:a.key,p_revision:a.revision,p_address:a.address});if(response.error){if(response.error.code==='P0001'){attempt.current=null;setCart(await rpc<Cart>('v2_cart'))}throw new Error(response.error.message)}attempt.current=null;setAddress('');setCart(await rpc<Cart>('v2_cart'));setTab('orders');setNotice('Demo order submitted to your farmers. No money charged.')})}
+ function clearCheckout(){
+  attempt.current=null;
+  try{sessionStorage.removeItem(storageKey)}catch{/* Browser storage may be unavailable. */}
+ }
+ function checkout(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();
+  void act(async()=>{
+   const submittedAddress=attempt.current?.address??address.trim();
+   if(submittedAddress.length<5||submittedAddress.length>300)throw new Error('Enter a demo delivery address between 5 and 300 characters.');
+   if(!attempt.current){
+    if(stale||!cart.lines.length)throw new Error('Refresh your cart first.');
+    const intent={key:crypto.randomUUID(),revision:cart.revision};
+    attempt.current={...intent,address:submittedAddress};
+    try{sessionStorage.setItem(storageKey,JSON.stringify(intent))}catch{/* In-memory retries still work. */}
+   }
+   const current=attempt.current;
+   current.address=submittedAddress;
+   const response=await client().rpc('v2_checkout',{p_request:current.key,p_revision:current.revision,p_address:submittedAddress});
+   if(response.error){
+    if(response.error.code==='P0001'){
+     clearCheckout();
+     setCart(await rpc<Cart>('v2_cart'));
+     if(response.error.message==='Checkout request conflict'){
+      setTab('orders');
+      setNotice('This checkout was already recorded. Check your orders.');
+      return;
+     }
+    }
+    throw new Error(response.error.message);
+   }
+   clearCheckout();
+   setAddress('');
+   setTab('orders');
+   setNotice('Demo order submitted to your farmers. No money charged.');
+   setCart(await rpc<Cart>('v2_cart'));
+  });
+ }
  return <section><h1>Fresh from our farmers</h1><p>Shop directly from independent farmers. Quality grades are farmer-declared.</p>
  <div className="category-tabs">{[['market','Marketplace'],['cart','Cart ('+cart.lines.length+')'],['orders','My orders'],['rankings','Farmer rankings']].map(([k,t])=><button key={k} className={tab===k?'active':'quiet'} disabled={busy} onClick={()=>{setTab(k);if(k==='rankings')void act(async()=>setRank(await rpc<Rankings>('v2_rankings')));if(k==='market')void act(refresh);if(k==='cart')void act(async()=>setCart(await rpc<Cart>('v2_cart'))) }}>{t}</button>)}</div>
  {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
  {tab==='market'&&<><label>Search loaded produce or farmer<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="cards">{products.filter(p=>(p.crop+' '+p.seller_name).toLowerCase().includes(query.toLowerCase())).map(p=><article key={p.lot_id} className="panel product"><ProductPhoto p={p}/><h3>{p.crop}</h3><p>Farmer: {p.seller_name}</p><p>Declared grade {p.declared_grade}</p><strong>{money(p.price_paise_per_kg)}/kg</strong><p>{p.available_kg} kg available</p><button disabled={busy||Boolean(attempt.current)} onClick={()=>setLine(p.lot_id,Math.min(Number(p.available_kg),Number(cart.lines.find(l=>l.lot_id===p.lot_id)?.quantity_kg??0)+1),p.price_paise_per_kg)}>Add to cart</button><details><summary>Report listing</summary><form onSubmit={e=>{e.preventDefault();const reason=String(new FormData(e.currentTarget).get('reason'));void act(async()=>{await rpc('v2_report_listing',{p_lot:p.lot_id,p_reason:reason});setNotice('Report submitted for review.')})}}><label>Reason<select name="reason"><option value="misleading">Misleading information</option><option value="unsafe">Safety concern</option><option value="wrong_photo">Incorrect photo</option><option value="other">Other</option></select></label><button disabled={busy}>Submit report</button></form></details></article>)}</div>{!products.length&&<p>No produce currently available.</p>}{more&&<button disabled={busy} onClick={()=>void act(async()=>{const p=await rpc<Product[]>('v2_catalogue',{p_after:products.at(-1)?.lot_id,p_limit:50});setProducts(old=>[...old,...p]);setMore(p.length===50)})}>Load more</button>}</>}
  {tab==='cart'&&<section className="panel"><h2>Your shared cart</h2><button className="quiet" disabled={busy} onClick={()=>void act(async()=>setCart(await rpc<Cart>('v2_cart')))}>Refresh cart</button>{cart.lines.map(l=><article className="item" key={l.lot_id}><div><h3>{l.crop}</h3><p>{l.seller_name} · {money(l.current_price)}/kg</p>{(!l.published||l.current_price!==l.quoted_price||l.available_kg<l.quantity_kg)&&<p role="status">Stock or price changed. Update or remove this item.</p>}<form onSubmit={e=>{e.preventDefault();setLine(l.lot_id,Number(new FormData(e.currentTarget).get('qty')),l.current_price)}}><label>Quantity (kg)<input key={l.quantity_kg} name="qty" type="number" min=".001" max={l.available_kg} step=".001" defaultValue={l.quantity_kg} required/></label><button disabled={busy||Boolean(attempt.current)||!l.published}>Update quantity and price</button></form><button className="quiet" disabled={busy||Boolean(attempt.current)} onClick={()=>setLine(l.lot_id,0,l.current_price)}>Remove item</button></div></article>)}
  <h3>Produce subtotal: {money(total)}</h3>{!cart.lines.length&&!attempt.current&&<p>Your cart is empty.</p>}
- {(cart.lines.length>0||attempt.current)&&<form onSubmit={checkout}><label>Demo delivery address<input value={address} onChange={e=>setAddress(e.target.value)} minLength={5} maxLength={300} disabled={Boolean(attempt.current)} required/></label><p>Separate orders for each farmer. Simulated payment only; no actual fees or delivery charges.</p><label className="checkline"><input type="checkbox" required/>I confirm this demo purchase.</label><button disabled={busy||(!attempt.current&&stale)}>{attempt.current?'Retry same checkout':'Confirm demo order'}</button></form>}</section>}
+ {(cart.lines.length>0||attempt.current)&&<form onSubmit={checkout}><label>Demo delivery address<input value={address} onChange={e=>setAddress(e.target.value)} minLength={5} maxLength={300} disabled={Boolean(attempt.current?.address)} required/></label>{attempt.current&&!attempt.current.address&&<p>Re-enter the same demo address to check your previous submission.</p>}<p>Separate orders for each farmer. Simulated payment only; no actual fees or delivery charges.</p><label className="checkline"><input type="checkbox" required/>I confirm this demo purchase.</label><button disabled={busy||(!attempt.current&&stale)}>{attempt.current?'Retry same checkout':'Confirm demo order'}</button></form>}</section>}
  {tab==='orders'&&<DirectOrders uid={uid} farmer={false}/>}
  {tab==='rankings'&&<><section className="panel"><h2>Top-selling farmers</h2>{rank.top_selling.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.delivered_orders} delivered orders</p>)}{!rank.top_selling.length&&<p>Rankings appear after confirmed deliveries.</p>}</section><section className="panel"><h2>Top-rated farmers</h2>{rank.top_rated.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.rating}/5 · {r.buyers} verified buyers</p>)}{!rank.top_rated.length&&<p>At least three distinct verified buyers are required.</p>}</section></>}
  </section>
