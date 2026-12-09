@@ -12,7 +12,7 @@ export function Reveal({children,className=''}:{children:React.ReactNode;classNa
  el.addEventListener('focusin',show);io.observe(el);return()=>{io.disconnect();el.removeEventListener('focusin',show);el.classList.remove('reveal-pending')}},[]);
  return <div ref={ref} className={'reveal '+className}>{children}</div>
 }
-export function SplitHeading({lines}:{lines:string[]}){return <h1 className="split-heading">{lines.map((line,i)=><span key={i} style={{'--delay':i*100+'ms'} as React.CSSProperties}>{line}{i<lines.length-1?' ':''}</span>)}</h1>}
+export function SplitHeading({lines}:{lines:string[]}){return <h1 className="split-heading" tabIndex={-1}>{lines.map((line,i)=><span key={i} style={{'--delay':i*100+'ms'} as React.CSSProperties}>{line}{i<lines.length-1?' ':''}</span>)}</h1>}
 export function Spotlight({children,className=''}:{children:React.ReactNode;className?:string}){
  const ref=useRef<HTMLElement>(null);
  return <article ref={ref} className={'spotlight '+className} onPointerMove={e=>{if(e.pointerType!=='mouse'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;const el=ref.current;if(!el)return;const rect=el.getBoundingClientRect();el.style.setProperty('--px',e.clientX-rect.left+'px');el.style.setProperty('--py',e.clientY-rect.top+'px')}}>{children}</article>

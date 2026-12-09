@@ -19,6 +19,7 @@ try{
  const send=(body,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'},body:JSON.stringify(body)});
  if(req.method()==='OPTIONS')return send({});
  if(p==='/auth/v1/user')return send(user);
+ if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
  if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
  if(p.endsWith('/rpc/v2_is_operator'))return send(false);
@@ -65,6 +66,22 @@ try{
  await page.getByRole('button',{name:'Cancel order',exact:true}).first().click();
  await page.getByText('cancelled · simulated refunded',{exact:true}).waitFor();
  assert.equal(orders.filter(o=>o.status==='cancelled').length,1);
+ await page.setViewportSize({width:390,height:500});
+ await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+ await page.waitForFunction(()=>window.scrollY>0);
+ await page.getByRole('button',{name:'Sign out',exact:true}).evaluate(el=>el.click());
+ await page.getByRole('button',{name:'Get started',exact:true}).waitFor();
+ await page.waitForFunction(()=>window.scrollY===0);
+ assert.equal(await page.evaluate(()=>document.activeElement?.matches('main.landing-main h1')),true);
+ assert.equal(await page.getByRole('heading',{name:"Fresh from our farmers",exact:true}).count(),0,'Private workspace survived sign-out');
+ assert.equal(await page.getByRole('heading',{name:'WhatsApp account',exact:true}).count(),0);
+ assert.equal(await page.locator('main.dashboard-main').count(),0);
+ assert.equal(await page.locator('main.landing-main').count(),1);
+ assert.equal(await page.getByRole('button',{name:'Sign out',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Get started',exact:true}).click();
+ await page.getByRole('button',{name:'Open farmer dashboard',exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Open FPO dashboard',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Open customer dashboard',exact:true}).count(),1);
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
  await page.close();console.log('PASS 08J: mobile two-farmer checkout, lost-response recovery after reload and independent cancellation (mocked browser API)');
 }finally{await browser?.close();server.kill()}
