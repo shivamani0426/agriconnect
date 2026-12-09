@@ -163,6 +163,8 @@ declare
 begin
  select o.id into strict order_key from private.v2_orders o
  join private.v2_checkouts c on c.id=o.checkout_id where c.address='Rating page fixture';
+ insert into private.v2_order_events(order_id,status,created_at)
+ values(order_key,'delivered','2026-11-29T08:00:00Z');
  assert not has_function_privilege('authenticated','private.v2_wa_market_text(text,text)','EXECUTE');
 
  for expected in
@@ -177,11 +179,14 @@ begin
   perform pg_temp.wa_publish_menu(buyer,'language');
   perform pg_temp.wa_publish_menu(buyer,'setlang','lang',expected.lang);
   reply:=pg_temp.wa_publish_menu(buyer,'orders');
-  assert (reply->'list'->0->>'title') like '% · '||expected.status;
+  assert (reply->'list'->0->>'title') like '% · #'||left(order_key::text,8);
+  assert reply->>'body' like '%#'||left(order_key::text,8)||' · '||expected.status||'%';
   assert char_length(reply->'list'->0->>'title')<=24;
   reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
   assert split_part(reply->>'body',E'\n',1)='Cutover test farm';
   assert split_part(reply->>'body',E'\n',2) like expected.status||' · ₹%';
+  assert reply->>'body' like '%29-11-2026 13:30 IST%';
+  assert reply->>'body' like '%https://agriconnect-q7c2.onrender.com/%','A long order should link to the full order history';
 
   perform pg_temp.wa_publish_menu(buyer,'menu');
   perform pg_temp.wa_publish_menu(buyer,'browse');

@@ -21,6 +21,8 @@ Customers can combine search with a farmer-declared grade filter across pages.
 Web and WhatsApp order history use the checkout timestamp and order ID together
 as the cursor, including for orders created in the same multi-farmer checkout.
 The WhatsApp menu can open a visible order from any history page.
+Order references in WhatsApp match the website. Details show the last recorded
+order milestone in IST when a timestamp is available.
 Customers can page through all unrated items in a delivered order from WhatsApp.
 WhatsApp order statuses, farmer earnings labels and recovery prompts follow the
 selected English, Kannada, Telugu or Hindi language.
