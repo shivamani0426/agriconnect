@@ -19,13 +19,22 @@ try{
  const send=(body,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'},body:JSON.stringify(body)});
  if(req.method()==='OPTIONS')return send({});
  if(p==='/auth/v1/user')return send(user);
+ if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
  if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
  if(p.endsWith('/rpc/v2_is_operator'))return send(false);
  if(p.endsWith('/rpc/v2_catalogue'))return send(products);
  if(p.endsWith('/rpc/v2_cart'))return send(cart);
  if(p.endsWith('/rpc/v2_cart_set')){const b=req.postDataJSON();assert.equal(b.p_revision,cart.revision);const product=products.find(x=>x.lot_id===b.p_lot);assert.ok(product);cart.lines=cart.lines.filter(x=>x.lot_id!==b.p_lot);if(b.p_qty)cart.lines.push({...product,quantity_kg:b.p_qty,quoted_price:b.p_price,current_price:b.p_price,published:true});cart.revision++;return send(null)}
- if(p.endsWith('/rpc/v2_checkout')){const b=req.postDataJSON();checkoutCalls.push(b);assert.equal(cart.lines.length,2);assert.equal(b.p_revision,cart.revision);assert.equal(b.p_address,'Demo test address');orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),status:'pending',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));cart={revision:cart.revision+1,lines:[]};return send('checkout-test')}
+ if(p.endsWith('/rpc/v2_checkout')){
+  const b=req.postDataJSON();
+  checkoutCalls.push(b);
+  if(checkoutCalls.length>1){assert.deepEqual(b,checkoutCalls[0]);return send('checkout-test');}
+  assert.equal(cart.lines.length,2);assert.equal(b.p_revision,cart.revision);assert.equal(b.p_address,'Demo test address');
+  orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),status:'pending',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));
+  cart={revision:cart.revision+1,lines:[]};
+  return route.abort('failed');
+ }
  if(p.endsWith('/rpc/v2_orders'))return send(orders);
  if(p.endsWith('/rpc/v2_transition')){const b=req.postDataJSON();assert.equal(b.p_next,'cancelled');const o=orders.find(x=>x.id===b.p_order);assert.ok(o);o.status='cancelled';o.payment_status='simulated_refunded';return send(null)}
  unexpected.push(p);return send([]);
@@ -40,13 +49,39 @@ try{
  await page.getByLabel('Demo delivery address').fill('Demo test address');
  await page.getByLabel('I confirm this demo purchase.').check();
  await page.getByRole('button',{name:'Confirm demo order'}).click();
+ await page.getByRole('alert').waitFor();
+ const storageKey='agriconnect:checkout:'+uid;
+ const saved=await page.evaluate(key=>JSON.parse(sessionStorage.getItem(key)),storageKey);
+ assert.deepEqual(saved,{key:checkoutCalls[0].p_request,revision:checkoutCalls[0].p_revision});
+ await page.reload();
+ await page.getByText('Re-enter the same demo address to check your previous submission.').waitFor();
+ await page.getByLabel('Demo delivery address').fill('Demo test address');
+ await page.getByLabel('I confirm this demo purchase.').check();
+ await page.getByRole('button',{name:'Retry same checkout'}).click();
  await page.getByRole('heading',{name:'My direct orders'}).waitFor();
  await page.getByRole('heading',{name:/Order #order-1/}).waitFor();
- assert.equal(checkoutCalls.length,1);assert.equal(orders.length,2);
+ assert.equal(checkoutCalls.length,2);assert.equal(orders.length,2);
+ assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),storageKey),null);
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Cancel order',exact:true}).first().click();
  await page.getByText('cancelled · simulated refunded',{exact:true}).waitFor();
  assert.equal(orders.filter(o=>o.status==='cancelled').length,1);
+ await page.setViewportSize({width:390,height:500});
+ await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+ await page.waitForFunction(()=>window.scrollY>0);
+ await page.getByRole('button',{name:'Sign out',exact:true}).evaluate(el=>el.click());
+ await page.getByRole('button',{name:'Get started',exact:true}).waitFor();
+ await page.waitForFunction(()=>window.scrollY===0);
+ assert.equal(await page.evaluate(()=>document.activeElement?.matches('main.landing-main h1')),true);
+ assert.equal(await page.getByRole('heading',{name:"Fresh from our farmers",exact:true}).count(),0,'Private workspace survived sign-out');
+ assert.equal(await page.getByRole('heading',{name:'WhatsApp account',exact:true}).count(),0);
+ assert.equal(await page.locator('main.dashboard-main').count(),0);
+ assert.equal(await page.locator('main.landing-main').count(),1);
+ assert.equal(await page.getByRole('button',{name:'Sign out',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Get started',exact:true}).click();
+ await page.getByRole('button',{name:'Open farmer dashboard',exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Open FPO dashboard',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Open customer dashboard',exact:true}).count(),1);
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
- await page.close();console.log('PASS 08J: mobile two-farmer cart, checkout and independent cancellation (mocked browser API)');
+ await page.close();console.log('PASS 08J: mobile two-farmer checkout, lost-response recovery after reload and independent cancellation (mocked browser API)');
 }finally{await browser?.close();server.kill()}
