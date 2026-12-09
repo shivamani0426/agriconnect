@@ -36,6 +36,13 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  }
  useEffect(()=>{mounted.current=true;refresh().catch(()=>{if(mounted.current)setError('Unable to load your independent farmer workspace. Check the 2.0 test database configuration.')}).finally(()=>{if(mounted.current)setLoading(false)});return()=>{mounted.current=false}},[]);
  async function assertSession(){const {data,error}=await client().auth.getSession();if(!mounted.current||error||data.session?.user.id!==uid)throw new Error('Account changed. Sign in again.');}
+ function checkPublicationError(error:{code:string;message:string}|null){
+  if(error?.code==='PZ001'){
+   draft.current=null;
+   throw new Error('The photo upload expired. Publish again to upload a fresh copy.');
+  }
+  if(error)throw new Error(error.message);
+ }
  async function act(fn:()=>Promise<void>){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');
   try{await assertSession();await fn()}catch(e){if(mounted.current)setError(e instanceof Error?e.message:'Unable to complete the action. Try again.')}
@@ -62,6 +69,12 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
     draft.current={signature,request,path:ext?seller.id+'/'+request+'.'+ext:null,uploaded:false,file};
    }
    const attempt=draft.current;
+   if(file&&attempt.path){
+    const {data,error}=await client().rpc('v2_begin_web_photo',{p_request:attempt.request,p_extension:photoExtensions[file.type]});
+    checkPublicationError(error);
+    if(data!==attempt.path)throw new Error('The photo upload could not be prepared. Try again.');
+    await assertSession();
+   }
    if(file&&attempt.path&&!attempt.uploaded){
     const bucket=client().storage.from('v2-produce-photos');
     const {error:uploadError}=await bucket.upload(attempt.path,file,{contentType:file.type,upsert:false});
@@ -74,7 +87,8 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
     attempt.uploaded=true;
    }
    await assertSession();
-   await result(client().rpc('v2_publish_lot',{p_crop:crop,p_grade:grade,p_date:date,p_price:price,p_quantity:qty,p_request:attempt.request,p_photo:attempt.path}));
+   const {error}=await client().rpc('v2_publish_lot',{p_crop:crop,p_grade:grade,p_date:date,p_price:price,p_quantity:qty,p_request:attempt.request,p_photo:attempt.path});
+   checkPublicationError(error);
    draft.current=null;
    if(mounted.current){form.reset();setPhoto(null);setSection('inventory');setNotice('Produce published directly to the marketplace.');await refresh()}
   })

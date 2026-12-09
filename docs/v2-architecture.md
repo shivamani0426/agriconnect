@@ -32,6 +32,8 @@ seller profile on the web. The farmer chooses **Publish produce**, sends
 JPG, PNG, or WebP produce photo, then confirms the preview. Expiring drafts
 use the same seller and stock rules as the web dashboard. The relay worker
 cleans up abandoned private photo uploads.
+New web photo uploads expire after one day if they are still unattached. The
+same worker deletes expired uploads through the Storage API.
 
 After dispatch, a customer can report an issue from the web order history.
 Only the farmer for that order can respond, and the customer can accept
