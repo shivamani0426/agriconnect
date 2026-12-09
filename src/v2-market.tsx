@@ -53,6 +53,7 @@ function OrderActivity({order,current}:{order:Order;current:number}){
 }
 const cataloguePageSize=50;
 const orderPageSize=25;
+const orderRefreshInterval=30_000;
 type Rankings={top_selling:{seller_id:string;display_name:string;delivered_orders:number}[];top_rated:{seller_id:string;display_name:string;rating:number;buyers:number}[]};
 const rpc=async<T,>(name:string,args:Record<string,unknown>={})=>await result(client().rpc(name,args)) as T;
 function restoreCheckout(storageKey:string):CheckoutAttempt|null{
@@ -70,7 +71,7 @@ function useActions(uid:string){
  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
  async function act(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');
  try{const {data,error}=await client().auth.getSession();if(!live.current||error||data.session?.user.id!==uid)throw new Error('Session changed. Sign in again.');await fn()}catch(e){if(live.current)setError(e instanceof Error?e.message:'Request failed. Try again.')}finally{lock.current=false;if(live.current)setBusy(false)}}
- return {busy,error,notice,setNotice,act};
+ return {busy,error,notice,setNotice,act,actionLock:lock};
 }
 function ProductPhoto({p}:{p:Product}){
  const container=useRef<HTMLDivElement>(null);
@@ -194,23 +195,62 @@ export function CustomerMarket({uid}:{uid:string}){
 export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  const [orders,setOrders]=useState<Order[]>([]),[earn,setEarn]=useState<{delivered_paise:number;pending_paise:number;cancelled_paise:number}|null>(null);
  const [ordersLoaded,setOrdersLoaded]=useState(false);
+ const [updatesDelayed,setUpdatesDelayed]=useState(false);
  const [cursors,setCursors]=useState<(OrderCursor|null)[]>([null]),[more,setMore]=useState(false);
- const {busy,error,notice,setNotice,act}=useActions(uid);
- async function showPage(next:(OrderCursor|null)[]){
-  const cursor=next.at(-1);
-  const rows=await rpc<Order[]>('v2_order_history',{
+ const {busy,error,notice,setNotice,act,actionLock}=useActions(uid);
+ const showingNewest=cursors.length===1;
+ async function fetchOrderPage(cursor?:OrderCursor|null,signal?:AbortSignal){
+  const request=client().rpc('v2_order_history',{
    p_before:cursor?.created_at??null,p_after_id:cursor?.id??null,p_limit:orderPageSize+1
-  }).catch(()=>{throw new Error('Could not load your orders. Try again.')});
+  });
+  return await result(signal?request.abortSignal(signal):request) as Order[];
+ }
+ function applyOrderPage(rows:Order[]){
   setOrders(rows.slice(0,orderPageSize));
   setMore(rows.length>orderPageSize);
-  setCursors(next);
   setOrdersLoaded(true);
+  setUpdatesDelayed(false);
+ }
+ async function showPage(next:(OrderCursor|null)[]){
+  const rows=await fetchOrderPage(next.at(-1)).catch(()=>{throw new Error('Could not load your orders. Try again.')});
+  applyOrderPage(rows);
+  setCursors(next);
  }
  async function refresh(){
   await showPage(cursors);
   if(farmer)setEarn(await rpc('v2_earnings'));
  }
  useEffect(()=>{void act(refresh)},[]);
+ useEffect(()=>{
+  if(!ordersLoaded||!showingNewest||busy)return;
+  const controller=new AbortController();
+  const {signal}=controller;
+  let pending=false;
+  const canRefresh=()=>!signal.aborted&&!actionLock.current&&document.visibilityState==='visible';
+  async function checkForUpdates(){
+   if(pending||!canRefresh())return;
+   pending=true;
+   try{
+    const {data,error}=await client().auth.getSession();
+    if(error||data.session?.user.id!==uid||!canRefresh())return;
+    const rows=await fetchOrderPage(null,signal);
+    if(!canRefresh())return;
+    applyOrderPage(rows);
+    if(farmer){
+     const earnings=await result(client().rpc('v2_earnings').abortSignal(signal));
+     if(canRefresh())setEarn(earnings);
+    }
+   }catch{if(canRefresh())setUpdatesDelayed(true)}
+   finally{pending=false}
+  }
+  const timer=window.setInterval(checkForUpdates,orderRefreshInterval);
+  document.addEventListener('visibilitychange',checkForUpdates);
+  return ()=>{
+   controller.abort();
+   window.clearInterval(timer);
+   document.removeEventListener('visibilitychange',checkForUpdates);
+  };
+ },[uid,farmer,busy,ordersLoaded,showingNewest]);
  function transition(id:string,next:string){void act(async()=>{await rpc('v2_transition',{p_order:id,p_next:next});await refresh();setNotice('Order updated.')})}
  function respondToIssue(event:React.FormEvent<HTMLFormElement>,orderId:string){
   event.preventDefault();
@@ -231,6 +271,7 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  return <section className="panel"><h2>{farmer?'Customer orders and earnings':'My direct orders'}</h2><button className="quiet" disabled={busy} onClick={()=>void act(refresh)}>Refresh orders</button>
  {earn&&<p>Simulated delivered earnings: {money(earn.delivered_paise)} · Pending: {money(earn.pending_paise)} · Cancelled: {money(earn.cancelled_paise)}</p>}
  {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
+ {showingNewest&&updatesDelayed&&<p role="status">Could not check for updates. Use Refresh orders to try again.</p>}
  {!ordersLoaded&&!error&&<p role="status">Loading orders…</p>}{ordersLoaded&&!orders.length&&<p>No orders yet.</p>}
  {orders.map((o,index)=>{
   const step=orderStages.findIndex(stage=>stage.status===o.status);
