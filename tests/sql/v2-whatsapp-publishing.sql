@@ -151,5 +151,59 @@ begin
 end
 $$;
 
+-- Drive both role menus in each language through the same opaque list action as a handset.
+do $$
+declare
+ buyer constant text:='919000081100';
+ farmer constant text:='919000081102';
+ expected record;
+ order_key uuid;
+ lot_key uuid;
+ reply jsonb;
+begin
+ select o.id into strict order_key from private.v2_orders o
+ join private.v2_checkouts c on c.id=o.checkout_id where c.address='Rating page fixture';
+ assert not has_function_privilege('authenticated','private.v2_wa_market_text(text,text)','EXECUTE');
+
+ for expected in
+  select * from (values
+   ('en','Delivered','Delivered','Pending','Stock, price or order changed','Main menu'),
+   ('kn','ವಿತರಿಸಲಾಗಿದೆ','ವಿತರಿಸಿದ ಆರ್ಡರ್‌ಗಳು','ಬಾಕಿ ಆರ್ಡರ್‌ಗಳು','ದಾಸ್ತಾನು, ಬೆಲೆ ಅಥವಾ ಆರ್ಡರ್ ಬದಲಾಗಿದೆ','ಮುಖ್ಯ ಮೆನು'),
+   ('te','అందించారు','అందించిన ఆర్డర్లు','పెండింగ్ ఆర్డర్లు','స్టాక్, ధర లేదా ఆర్డర్ మారింది','ప్రధాన మెను'),
+   ('hi','पहुँचा दिया','पहुँचाए गए ऑर्डर','लंबित ऑर्डर','स्टॉक, कीमत या ऑर्डर बदल गया है','मुख्य मेनू')
+  ) messages(lang,status,delivered,pending,changed,home)
+ loop
+  perform pg_temp.wa_publish_message(buyer,'guide','HI');
+  perform pg_temp.wa_publish_menu(buyer,'language');
+  perform pg_temp.wa_publish_menu(buyer,'setlang','lang',expected.lang);
+  reply:=pg_temp.wa_publish_menu(buyer,'orders');
+  assert (reply->'list'->0->>'title') like '% · '||expected.status;
+  assert char_length(reply->'list'->0->>'title')<=24;
+  reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
+  assert split_part(reply->>'body',E'\n',1)='Cutover test farm';
+  assert split_part(reply->>'body',E'\n',2) like expected.status||' · ₹%';
+
+  perform pg_temp.wa_publish_menu(buyer,'menu');
+  perform pg_temp.wa_publish_menu(buyer,'browse');
+  select (item->>'lot')::uuid into strict lot_key
+  from private.wa_links w join private.v2_wa_state s on s.user_id=w.user_id
+  cross join lateral jsonb_array_elements(s.actions) item
+  where w.phone=buyer and item->>'act'='product' limit 1;
+  update private.v2_lots set published=false where id=lot_key;
+  reply:=pg_temp.wa_publish_menu(buyer,'product','lot',lot_key::text);
+  assert reply->>'body' like expected.changed||'%';
+  assert reply->'list'->0->>'title'=expected.home;
+  update private.v2_lots set published=true where id=lot_key;
+
+  perform pg_temp.wa_publish_message(farmer,'guide','HI');
+  perform pg_temp.wa_publish_menu(farmer,'language');
+  perform pg_temp.wa_publish_menu(farmer,'setlang','lang',expected.lang);
+  reply:=pg_temp.wa_publish_menu(farmer,'earnings');
+  assert split_part(reply->>'body',E'\n',2) like expected.delivered||' ₹%';
+  assert split_part(reply->>'body',E'\n',3) like expected.pending||' ₹%';
+ end loop;
+end
+$$;
+
 rollback to savepoint whatsapp_rating_pages;
 release savepoint whatsapp_rating_pages;
