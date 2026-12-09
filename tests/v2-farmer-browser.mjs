@@ -7,7 +7,8 @@ const uid='080b0000-0000-4000-8000-000000000001',sid='080b0000-0000-4000-8000-00
 const user={id:uid,aud:'authenticated',role:'authenticated',email:'test@example.invalid',app_metadata:{provider:'email'},user_metadata:{},created_at:new Date().toISOString()};
 const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
 const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
-let browser,seller=null,lots=[],attempts=[],uploads=[],legacyCalls=[];
+let browser,seller=null,lots=[],attempts=[],uploads=[],photoDrafts=[],legacyCalls=[];
+let expireNextPhotoDraft=false;
 const orderIssue={category:'not_received',details:'The test delivery did not arrive.',status:'open',resolution:null};
 const order={id:'08410000-0000-4000-8000-000000000001',created_at:'2026-11-29T00:00:00Z',status:'arrived',seller_name:'Local Test Farm',address:'Demo address',gross_paise:3000,farmer_paise:3000,platform_paise:0,payment_status:'simulated_paid',lines:[],dispute:orderIssue};
 try{
@@ -35,6 +36,16 @@ try{
   if(p.endsWith('/rpc/v2_my_seller'))return send(seller?[seller]:[]);
   if(p.endsWith('/rpc/v2_my_inventory'))return send(lots);
   if(p.endsWith('/rpc/v2_register_seller')){seller={id:sid,display_name:req.postDataJSON().p_name};return send(sid)}
+  if(p.endsWith('/rpc/v2_begin_web_photo')){
+   const {p_request,p_extension}=req.postDataJSON();
+   const path=sid+'/'+p_request+'.'+p_extension;
+   photoDrafts.push(path);
+   if(expireNextPhotoDraft){
+    expireNextPhotoDraft=false;
+    return send({message:'Photo upload expired',code:'PZ001'},400);
+   }
+   return send(path);
+  }
   if(p.startsWith('/storage/v1/object/v2-produce-photos/')){
    assert.equal(req.method(),'POST');
    assert.equal(req.headers()['x-upsert'],'false');
@@ -71,14 +82,21 @@ try{
  await page.getByRole('alert').filter({hasText:'This photo could not be opened'}).waitFor();
  assert.deepEqual(uploads,[]);
  assert.deepEqual(attempts,[]);
+ assert.deepEqual(photoDrafts,[]);
  const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
  await photoInput.setInputFiles({...file,buffer:Buffer.from(png,'base64')});
+ expireNextPhotoDraft=true;
+ await page.getByRole('button',{name:'Publish directly'}).click();
+ await page.getByRole('alert').filter({hasText:'The photo upload expired'}).waitFor();
+ assert.deepEqual(uploads,[]);
  await page.getByRole('button',{name:'Publish directly'}).click();
  await page.getByRole('alert').filter({hasText:'Temporary network error'}).waitFor();
  await page.getByRole('button',{name:'Publish directly'}).click();
  await page.getByRole('heading',{name:'My inventory',exact:true}).waitFor();
  assert.equal(attempts.length,2);assert.equal(attempts[0].p_request,attempts[1].p_request);
  assert.deepEqual(uploads,[sid+'/'+attempts[0].p_request+'.png']);
+ assert.notEqual(photoDrafts[0],uploads[0]);
+ assert.deepEqual(photoDrafts.slice(1),[uploads[0],uploads[0]]);
  assert.equal(attempts[0].p_photo,uploads[0]);
  assert.equal(attempts[1].p_photo,uploads[0]);
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'My inventory',exact:true})}).last();
