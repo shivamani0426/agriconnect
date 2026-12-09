@@ -55,6 +55,12 @@ jobs:
           diff -u "$RUNNER_TEMP/backup-source.txt" "$RUNNER_TEMP/backup-restored.txt"
           psql -X -d agricitest_restored -v ON_ERROR_STOP=1 -f tests/sql/v2-restore-verify.sql
 
+      - name: Race web and WhatsApp checkout on restored PostgreSQL
+        env:
+          AGRICONNECT_DISPOSABLE_CI: '1'
+          PGDATABASE: agricitest_restored
+        run: node tests/v2-checkout-concurrency.mjs
+
       - name: Verify signed ONDC lifecycle on disposable shared commerce database
         env:
           ONDC_DISPOSABLE_CI: '1'
