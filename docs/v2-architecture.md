@@ -51,6 +51,8 @@ contributes one equal-weight average per farmer.
 The proposed platform-operator role was retired in favor of direct order
 support between the customer and the selling farmer. Application roles cannot
 call the archived operator or listing-report functions.
+Former FPO managers can use their existing sign-in to choose Farmer or Customer
+once. Their archived FPO records retain their original read permissions.
 
 ## Product direction
 AgriConnect has two dashboards, one for independent farmers and one for customers. Each farmer manages orders and handles issues for their own sales directly. Farmers share a searchable marketplace with stock tracked separately for each listing. Each lot carries a stable seller ID, displayed farmer name, declared grade, price, quantity, harvest date and optional produce photo. Seller authorization uses server-controlled account identity.

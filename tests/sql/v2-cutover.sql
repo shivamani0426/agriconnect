@@ -33,6 +33,51 @@ end $$;
 \ir ../../supabase/releases/v2/20261209160430_v2_whatsapp_custom_quantity.sql
 \ir ../../supabase/releases/v2/20261209161237_v2_retire_operator_access.sql
 \ir ../../supabase/releases/v2/20261209162214_v2_web_photo_cleanup.sql
+\ir ../../supabase/releases/v2/20261209190324_v2_legacy_account_onboarding.sql
+
+savepoint legacy_role_onboarding;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000001',true);
+do $$
+declare archived_fpo uuid:=(select id from public.fpos where name='Cutover test FPO');
+begin
+ assert not has_function_privilege('anon','public.v2_choose_legacy_role(text)','EXECUTE');
+ assert private.is_manager(archived_fpo);
+ begin
+  update public.profiles set account_role='farmer' where id=auth.uid();
+  raise exception 'A direct profile update bypassed role selection';
+ exception when raise_exception then
+  if sqlerrm<>'Account role is permanent' then raise; end if;
+ end;
+ begin
+  perform public.v2_choose_legacy_role('manager');
+  raise exception 'The retired role was selectable';
+ exception when raise_exception then
+  if sqlerrm<>'Choose Farmer or Customer' then raise; end if;
+ end;
+ assert public.v2_choose_legacy_role('farmer')='farmer';
+ assert public.v2_choose_legacy_role('farmer')='farmer','A lost response must allow the same choice to retry';
+ assert private.account_role()='farmer';
+ assert private.is_manager(archived_fpo),'Archived FPO read access was lost';
+ assert public.v2_register_seller('Converted farmer') is not null;
+ begin
+  perform public.v2_choose_legacy_role('customer');
+  raise exception 'A second marketplace role was selectable';
+ exception when raise_exception then
+  if sqlerrm<>'Account role is permanent' then raise; end if;
+ end;
+end $$;
+reset role;
+rollback to savepoint legacy_role_onboarding;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000001',true);
+do $$ begin
+ assert public.v2_choose_legacy_role('customer')='customer';
+ assert public.v2_cart()->'lines'='[]'::jsonb;
+end $$;
+reset role;
+rollback to savepoint legacy_role_onboarding;
+release savepoint legacy_role_onboarding;
 
 savepoint archived_operator_access;
 
