@@ -34,6 +34,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261209161237_v2_retire_operator_access.sql
 \ir ../../supabase/releases/v2/20261209162214_v2_web_photo_cleanup.sql
 \ir ../../supabase/releases/v2/20261209190324_v2_legacy_account_onboarding.sql
+\ir ../../supabase/releases/v2/20261209191922_v2_order_activity.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
@@ -200,8 +201,18 @@ select public.v2_transition(current_setting('test.support_order')::uuid,'packed'
 select public.v2_transition(current_setting('test.support_order')::uuid,'dispatched');
 select public.v2_transition(current_setting('test.support_order')::uuid,'arrived');
 
+do $$
+declare recorded_events jsonb:=public.v2_order_history(null,null,10)->0->'events';
+begin
+ assert (select array_agg(e->>'status' order by n) from jsonb_array_elements(recorded_events) with ordinality items(e,n))
+  =array['pending','accepted','packed','dispatched','arrived'];
+ assert not exists(select from jsonb_array_elements(recorded_events) e where e->>'created_at' is null);
+end $$;
+
 select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000006',true);
 do $$ begin
+ assert public.v2_order_history(null,null,10)='[]'::jsonb;
+ assert not has_table_privilege('authenticated','private.v2_order_events','SELECT');
  begin
   perform public.v2_open_order_dispute(current_setting('test.support_order')::uuid,'not_received','Wrong account');
   raise exception 'Unauthorized buyer opened a dispute';

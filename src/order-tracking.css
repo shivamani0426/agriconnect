@@ -1,0 +1,157 @@
+.direct-order-card {
+  margin-top: 16px;
+}
+
+.order-tracking-header {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.order-tracking-header h3,
+.order-tracking-header p {
+  margin: 0;
+}
+
+.order-tracking-header p {
+  font-size: 0.875rem;
+}
+
+.order-tracking-header .tag[data-order-status="cancelled"],
+.order-tracking-next[data-issue-hold="true"] {
+  background: #faecd2;
+  color: #573709;
+}
+
+.order-tracking-grid {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.order-tracking-main,
+.order-tracking-side {
+  min-width: 0;
+}
+
+.order-tracking-side {
+  display: grid;
+  gap: 10px;
+}
+
+.order-tracking-next {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #e8efdc;
+  color: #193c31;
+  font-weight: 700;
+}
+
+.order-tracking-timeline summary {
+  padding: 11px 12px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.order-tracking-timeline {
+  border: 1px solid #e4d8c5;
+  border-radius: 12px;
+  background: #fffaf0;
+}
+
+.order-activity {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0 12px 0;
+}
+
+.order-activity li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 0 0 12px;
+}
+
+.order-activity li:not(:last-child)::before {
+  position: absolute;
+  top: 12px;
+  bottom: -4px;
+  left: 9px;
+  width: 2px;
+  background: #c5ccbc;
+  content: '';
+}
+
+.order-activity-marker {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 2px solid #84947d;
+  border-radius: 50%;
+  background: #fffaf0;
+  font-size: 11px;
+}
+
+.order-activity [data-stage="complete"] .order-activity-marker,
+.order-activity [data-stage="current"] .order-activity-marker {
+  border-color: #254d3c;
+  background: #254d3c;
+  color: #fffaf0;
+}
+
+.order-activity [data-stage="current"] .order-activity-marker {
+  outline: 2px solid #b8cfa9;
+  outline-offset: 2px;
+}
+
+.order-activity-label {
+  font-weight: 650;
+}
+
+.order-activity [data-stage="current"] .order-activity-label {
+  color: #193c31;
+  font-weight: 800;
+}
+
+.order-activity [data-stage="upcoming"] {
+  color: #58665a;
+}
+
+.order-activity time {
+  display: block;
+  color: #526451;
+  font-size: 0.8rem;
+}
+
+.order-tracking-facts {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #e4d8c5;
+  border-radius: 12px;
+  background: #fff9ed;
+}
+
+.order-tracking-facts span {
+  color: #526451;
+  font-size: 0.8rem;
+}
+
+.order-tracking-facts p {
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .order-tracking-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 34%);
+    align-items: start;
+  }
+}
