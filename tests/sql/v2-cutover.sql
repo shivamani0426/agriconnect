@@ -25,7 +25,7 @@ do $$ begin
 end $$;
 
 \ir ../../supabase/releases/v2/20261128181123_agriconnect_v2_archive_and_activate_fresh.sql
-\ir ../../supabase/releases/v2/20261209080714_v2_market_navigation.sql
+\ir ../../supabase/releases/v2/20261209081254_v2_market_navigation.sql
 
 do $$ begin
  assert (select count(*) from private.v2_legacy_archive) = 1, 'Archive snapshot is missing';
