@@ -1,13 +1,14 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {client,result} from './api';
 import {ProduceArt} from './ui';
+import {orderIssueLabels,type OrderIssue} from './v2-order-issues';
 const money=(p:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(p/100);
 type Product={lot_id:string;seller_id:string;seller_name:string;crop:string;declared_grade:string;price_paise_per_kg:number;available_kg:number;has_photo:boolean};
 type Line={lot_id:string;crop:string;seller_name:string;quantity_kg:number;quoted_price:number;current_price:number;available_kg:number;published:boolean};
 type Cart={revision:number;lines:Line[]};
 type CheckoutAttempt={key:string;revision:number;address?:string};
 type OrderLine={id:string;crop:string;quantity_kg:number;gross_paise:number;stars:number|null};
-type Order={id:string;created_at:string;status:string;seller_name:string;address:string|null;gross_paise:number;farmer_paise:number;platform_paise:number;payment_status:string;lines:OrderLine[]};
+type Order={id:string;created_at:string;status:string;seller_name:string;address:string|null;gross_paise:number;farmer_paise:number;platform_paise:number;payment_status:string;lines:OrderLine[];dispute?:OrderIssue|null;order_support_available?:boolean};
 type OrderCursor=Pick<Order,'id'|'created_at'>;
 const cataloguePageSize=50;
 const orderPageSize=25;
@@ -128,8 +129,22 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  return <section className="panel"><h2>{farmer?'Customer orders and earnings':'My direct orders'}</h2><button className="quiet" disabled={busy} onClick={()=>void act(refresh)}>Refresh orders</button>
  {earn&&<p>Simulated delivered earnings: {money(earn.delivered_paise)} · Pending: {money(earn.pending_paise)} · Cancelled: {money(earn.cancelled_paise)}</p>}
  {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}{!orders.length&&<p>No orders yet.</p>}
- {orders.map(o=>{const next=({pending:'accepted',accepted:'packed',packed:'dispatched',dispatched:'arrived'} as Record<string,string>)[o.status];return <article key={o.id} className="panel"><h3>Order #{o.id.slice(0,8)} · {o.seller_name}</h3><p>{o.status} · {o.payment_status.replaceAll('_',' ')}</p>{o.address&&<p>Delivery: {o.address}</p>}<p>Total: {money(o.gross_paise)}{farmer?' · Farmer share '+money(o.farmer_paise):''}</p>{o.lines.map(l=><div key={l.id}><p>{l.crop} · {l.quantity_kg} kg · {money(l.gross_paise)}</p>{l.stars!==null?<p>Verified buyer rating: {l.stars}/5</p>:!farmer&&o.status==='delivered'&&<form onSubmit={e=>{e.preventDefault();const stars=Number(new FormData(e.currentTarget).get('stars'));void act(async()=>{await rpc('v2_review',{p_line:l.id,p_stars:stars});await refresh()})}}><label>Rate after using the produce<select name="stars" required defaultValue=""><option value="" disabled>Choose rating</option>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</select></label><button disabled={busy}>Submit verified review</button></form>}</div>)}
- {farmer&&next&&<button disabled={busy} onClick={()=>transition(o.id,next)}>{({accepted:'Accept order',packed:'Mark packed',dispatched:'Dispatch',arrived:'Mark arrived'} as Record<string,string>)[next]}</button>}{!farmer&&o.status==='arrived'&&<button disabled={busy} onClick={()=>{if(confirm('Confirm you have received the produce?'))transition(o.id,'delivered')}}>Confirm receipt</button>}{(farmer?['pending','accepted','packed']:['pending','accepted']).includes(o.status)&&<button className="quiet" disabled={busy} onClick={()=>{if(confirm('Cancel this order and restore its stock?'))transition(o.id,'cancelled')}}>Cancel order</button>}</article>})}
+ {orders.map(o=>{const next=({pending:'accepted',accepted:'packed',packed:'dispatched',dispatched:'arrived'} as Record<string,string>)[o.status];const onHold=o.dispute?.status==='open';return <article key={o.id} className="panel"><h3>Order #{o.id.slice(0,8)} · {o.seller_name}</h3><p>{o.status} · {o.payment_status.replaceAll('_',' ')}</p>{o.address&&<p>Delivery: {o.address}</p>}<p>Total: {money(o.gross_paise)}{farmer?' · Farmer share '+money(o.farmer_paise):''}</p>{o.dispute&&<p role={onHold?'status':undefined}>Order issue {o.dispute.status==='open'?'under review':o.dispute.status}: {orderIssueLabels[o.dispute.category]}.{o.dispute.resolution?' '+o.dispute.resolution:''}</p>}{(o.lines??[]).map(l=><div key={l.id}><p>{l.crop} · {l.quantity_kg} kg · {money(l.gross_paise)}</p>{l.stars!==null?<p>Verified buyer rating: {l.stars}/5</p>:!farmer&&!onHold&&o.status==='delivered'&&<form onSubmit={e=>{e.preventDefault();const stars=Number(new FormData(e.currentTarget).get('stars'));void act(async()=>{await rpc('v2_review',{p_line:l.id,p_stars:stars});await refresh()})}}><label>Rate after using the produce<select name="stars" required defaultValue=""><option value="" disabled>Choose rating</option>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</select></label><button disabled={busy}>Submit verified review</button></form>}</div>)}
+ {farmer&&next&&<button disabled={busy} onClick={()=>transition(o.id,next)}>{({accepted:'Accept order',packed:'Mark packed',dispatched:'Dispatch',arrived:'Mark arrived'} as Record<string,string>)[next]}</button>}{!farmer&&!onHold&&o.status==='arrived'&&<button disabled={busy} onClick={()=>{if(confirm('Confirm you have received the produce?'))transition(o.id,'delivered')}}>Confirm receipt</button>}{(farmer?['pending','accepted','packed']:['pending','accepted']).includes(o.status)&&<button className="quiet" disabled={busy} onClick={()=>{if(confirm('Cancel this order and restore its stock?'))transition(o.id,'cancelled')}}>Cancel order</button>}{!farmer&&!o.dispute&&['dispatched','arrived','delivered'].includes(o.status)&&<details>
+  <summary>Report an order issue</summary>
+  {!o.order_support_available?<p>Order support is currently unavailable.</p>:
+  <form className="commerce" onSubmit={e=>{e.preventDefault();const fields=new FormData(e.currentTarget);void act(async()=>{
+   await rpc('v2_open_order_dispute',{p_order:o.id,p_category:fields.get('category'),p_details:fields.get('details')});
+   await refresh();
+   setNotice('Order issue sent for review.');
+  })}}>
+   <label htmlFor={'issue-category-'+o.id}>Issue</label>
+   <select id={'issue-category-'+o.id} name="category" required defaultValue=""><option value="" disabled>Choose an issue</option>{Object.entries(orderIssueLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
+   <label>What happened?<textarea name="details" minLength={5} maxLength={500} required aria-describedby={'issue-help-'+o.id}/></label>
+   <p id={'issue-help-'+o.id}>Include only details about this order. Leave out contact and payment information.</p>
+   <button disabled={busy}>Send order issue</button>
+  </form>}
+ </details>}</article>})}
  {(cursors.length>1||more)&&<nav className="actions" aria-label="Order history pages">
   <button className="quiet" disabled={busy||cursors.length===1} onClick={()=>void act(()=>showPage(cursors.slice(0,-1)))}>Newer orders</button>
   <span>Page {cursors.length}</span>

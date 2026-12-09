@@ -8,6 +8,8 @@ const user={id:uid,aud:'authenticated',role:'authenticated',email:'test@example.
 const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
 const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
 let browser,seller=null,lots=[],attempts=[],legacyCalls=[];
+const orderIssue={order_id:'08410000-0000-4000-8000-000000000001',category:'not_received',details:'The test delivery did not arrive.',order_status:'arrived',seller_name:'Other farm'};
+let openIssues=[orderIssue];
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});
@@ -21,7 +23,14 @@ try{
   if(p==='/auth/v1/user')return send(user);
  if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
   if(p.endsWith('/profiles'))return send({display_name:'Test Farmer',account_role:'farmer'});
-  if(p.endsWith('/rpc/v2_is_operator'))return send(false);
+  if(p.endsWith('/rpc/v2_is_operator'))return send(true);
+  if(p.endsWith('/rpc/v2_operator_overview'))return send({farmers:2,published:1,held:0,orders:1,delivered:0,simulated_farmer_paise:0,simulated_platform_paise:0,open_reports:0,reports:[],held_listings:[]});
+  if(p.endsWith('/rpc/v2_operator_order_disputes'))return send(openIssues);
+  if(p.endsWith('/rpc/v2_operator_close_dispute')){
+   assert.deepEqual(req.postDataJSON(),{p_order:orderIssue.order_id,p_outcome:'resolved',p_reason:'Test delivery explained.'});
+   openIssues=[];
+   return send(null);
+  }
   if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
   if(p.endsWith('/rpc/v2_my_seller'))return send(seller?[seller]:[]);
   if(p.endsWith('/rpc/v2_my_inventory'))return send(lots);
@@ -56,6 +65,11 @@ try{
  await inventory.getByRole('button',{name:'Save listing'}).click();
  await page.getByText('Listing updated.',{exact:true}).waitFor();
  assert.equal(lots[0].price_paise_per_kg,3200);assert.equal(lots[0].published,false);
+ await page.getByRole('button',{name:'Platform administration',exact:true}).click();
+ await page.getByText(orderIssue.details,{exact:true}).waitFor();
+ await page.getByLabel('Reason shown to the customer').fill('Test delivery explained.');
+ await page.getByRole('button',{name:'Close order issue'}).click();
+ await page.getByText('No open order issues.',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:500});
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await page.waitForFunction(()=>window.scrollY>0);
@@ -74,5 +88,5 @@ try{
  assert.equal(await page.getByRole('button',{name:'Open customer dashboard',exact:true}).count(),1);
  assert.deepEqual(legacyCalls,[]);assert.deepEqual(errors,[]);
  await page.close();
- console.log('PASS 08B: independent seller registration, direct publishing with retry key, own inventory update, no legacy calls and responsive workspace');
+ console.log('PASS: seller registration, listing retries, inventory, operator issue resolution, and clean sign-out');
 }finally{await browser?.close();server.kill()}

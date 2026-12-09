@@ -21,6 +21,14 @@ Web and WhatsApp order history use the checkout timestamp and order ID together
 as the cursor, including for orders created in the same multi-farmer checkout.
 The WhatsApp menu can open a visible order from any history page.
 
+After dispatch, a buyer can report one issue per order from the web order
+history. An open issue pauses receipt and rating actions across web and
+WhatsApp. An authorized operator can resolve or dismiss it with an audited
+reason shown to the buyer. Closing an issue does not adjust inventory,
+order history, or simulated payments. Farmers see the category and status
+on their own orders. Rankings exclude orders with open issues, and each
+verified buyer contributes one equal-weight average per farmer.
+
 ## Product direction
 Two trading participants: independent farmer sellers and customers. No FPO manager approval, stock pooling across sellers, or intermediary commission. A secure operator workspace is not a trading participant. All farmers share one searchable marketplace, not one writable stock balance. Every lot carries a stable public seller ID, public farmer name, declared grade, price, quantity, harvest date and optional actual produce photo. Seller authorization uses server-controlled identity, never client metadata.
 
