@@ -207,3 +207,74 @@ $$;
 
 rollback to savepoint whatsapp_rating_pages;
 release savepoint whatsapp_rating_pages;
+
+savepoint whatsapp_custom_quantity;
+
+do $$
+declare
+ buyer constant text:='919000081100';
+ buyer_id constant uuid:='08110000-0000-4000-8000-000000000003';
+ lot_key constant uuid:='00000000-0000-4000-8000-000000000001';
+ sample text;
+ reply jsonb;
+begin
+ insert into private.v2_lots(id,seller_id,request_id,crop,grade,harvest_date,
+  original_price_paise_per_kg,price_paise_per_kg,total_kg,available_kg)
+ select lot_key,id,gen_random_uuid(),'Custom weight crop','A',current_date,3000,3000,4,4
+ from private.v2_sellers where display_name='Cutover test farm';
+
+ -- Numbers typed outside the quantity screen must never mutate a cart.
+ perform pg_temp.wa_publish_message(buyer,'guide','1.5');
+ assert not exists(select 1 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
+
+ perform pg_temp.wa_publish_menu(buyer,'browse');
+ reply:=pg_temp.wa_publish_menu(buyer,'product','lot',lot_key::text);
+ reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ assert reply->>'body' like '%type a number%' and reply->>'body' like '%0.001–4 kg%';
+ assert jsonb_array_length(reply->'list')=4,'The existing three weight presets and Back must remain';
+ foreach sample in array array['0','5','NaN','1e0','1.2345','1.5 bananas'] loop
+  reply:=pg_temp.wa_publish_message(buyer,'guide',sample);
+  assert reply->>'body' like 'Enter a weight in range%';
+  assert not exists(select 1 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
+ end loop;
+ reply:=pg_temp.wa_publish_message(buyer,'guide','१.५ kg');
+ assert reply->>'body' like '%Custom weight crop%' and reply->>'body' like '%1.500 kg%';
+ assert (select quantity_kg=1.5 and quoted_price=3000 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
+ assert (select available_kg=4 and reserved_kg=0 from private.v2_lots where id=lot_key);
+
+ reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',lot_key::text);
+ perform pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ update private.v2_carts set revision=revision+1 where customer_id=buyer_id;
+ reply:=pg_temp.wa_publish_message(buyer,'guide','2.75');
+ assert reply->>'body' like 'Stock, price or order changed%';
+ assert (select quantity_kg=1.5 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
+
+ perform pg_temp.wa_publish_menu(buyer,'menu');
+ perform pg_temp.wa_publish_menu(buyer,'cart');
+ reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',lot_key::text);
+ perform pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ update private.v2_lots set price_paise_per_kg=3100 where id=lot_key;
+ reply:=pg_temp.wa_publish_message(buyer,'guide','2.75');
+ assert reply->>'body' like 'Stock, price or order changed%';
+ assert (select quantity_kg=1.5 and quoted_price=3000 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
+
+ perform pg_temp.wa_publish_menu(buyer,'menu');
+ perform pg_temp.wa_publish_menu(buyer,'cart');
+ reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',lot_key::text);
+ perform pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ update private.v2_wa_state set expires_at=clock_timestamp()-interval '1 second' where user_id=buyer_id;
+ reply:=pg_temp.wa_publish_message(buyer,'guide','3.25');
+ assert reply->>'body' like 'This choice expired%';
+ assert (select quantity_kg=1.5 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
+
+ perform pg_temp.wa_publish_menu(buyer,'menu');
+ perform pg_temp.wa_publish_menu(buyer,'cart');
+ reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',lot_key::text);
+ perform pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ perform pg_temp.wa_publish_message(buyer,'guide','2.75');
+ assert (select quantity_kg=2.75 and quoted_price=3100 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
+end
+$$;
+
+rollback to savepoint whatsapp_custom_quantity;
+release savepoint whatsapp_custom_quantity;
