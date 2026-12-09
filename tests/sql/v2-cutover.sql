@@ -320,4 +320,17 @@ end $$;
 
 reset role;
 \ir v2-whatsapp-publishing.sql
+\if :{?restore_rehearsal}
+\if :restore_rehearsal
+do $$ begin
+ if current_database() <> 'agricitest_backup_source' then
+  raise exception 'Refusing to retain test fixtures outside the disposable backup source';
+ end if;
+end $$;
+commit;
+\else
 rollback;
+\endif
+\else
+rollback;
+\endif
