@@ -27,6 +27,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261128181123_agriconnect_v2_archive_and_activate_fresh.sql
 \ir ../../supabase/releases/v2/20261209081254_v2_market_navigation.sql
 \ir ../../supabase/releases/v2/20261209083349_v2_order_support.sql
+\ir ../../supabase/releases/v2/20261209083833_v2_whatsapp_farmer_publishing.sql
 
 do $$ begin
  assert (select count(*) from private.v2_legacy_archive) = 1, 'Archive snapshot is missing';
@@ -317,4 +318,6 @@ begin
  assert (public.v2_rankings()->'top_rated'->0->>'rating')::numeric=2.22,'Open dispute still influenced ranking';
 end $$;
 
+reset role;
+\ir v2-whatsapp-publishing.sql
 rollback;

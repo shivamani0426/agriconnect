@@ -21,6 +21,13 @@ Web and WhatsApp order history use the checkout timestamp and order ID together
 as the cursor, including for orders created in the same multi-farmer checkout.
 The WhatsApp menu can open a visible order from any history page.
 
+An approved linked farmer can publish through WhatsApp after creating their
+seller profile on the web. The farmer chooses **Publish produce**, sends
+`crop | kg | ₹/kg | grade | YYYY-MM-DD` as text or as the caption of a
+JPG, PNG, or WebP produce photo, then confirms the preview. Expiring drafts
+use the same seller and stock rules as the web dashboard. The relay worker
+cleans up abandoned private photo uploads.
+
 After dispatch, a customer can report an issue from the web order history.
 Only the farmer for that order can respond, and the customer can accept
 the response or request another. Pending issues pause receipt and rating
