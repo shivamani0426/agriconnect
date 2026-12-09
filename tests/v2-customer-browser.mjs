@@ -23,9 +23,11 @@ let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
 const photoPath='/object/sign/v2-produce-photos/farm/photo.png';
 let photoLookups=0,photoSigns=0;
 let failCatalogueLoad=true;
+let orderHistoryReads=0;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ await page.clock.install();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const png=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]),'base64');
  await page.addInitScript(s=>localStorage.setItem('sb-v2-buy-test-auth-token',JSON.stringify(s)),session);
@@ -68,6 +70,7 @@ try{
   return route.abort('failed');
  }
  if(p.endsWith('/rpc/v2_order_history')){
+  orderHistoryReads++;
   const b=req.postDataJSON();
   if(b.p_before){
    assert.equal(b.p_before,oldOrders[22].created_at);
@@ -138,6 +141,9 @@ try{
  await page.getByRole('button',{name:'Older orders',exact:true}).click();
  await page.getByRole('heading',{name:'Order #old-23 · Earlier farm'}).waitFor();
  assert.equal(await page.getByRole('heading',{name:/Order #order-1/}).count(),0);
+ const readsOnOlderPage=orderHistoryReads;
+ await page.clock.fastForward(31_000);
+ assert.equal(orderHistoryReads,readsOnOlderPage,'Older order pages should stay in place without polling');
  await page.getByRole('button',{name:'Newer orders',exact:true}).click();
  await page.getByRole('heading',{name:/Order #order-1/}).waitFor();
  page.once('dialog',d=>d.accept());
@@ -159,10 +165,18 @@ try{
  await arrivedOrder.getByText('Receipt confirmation is paused while this issue is open.',{exact:true}).waitFor();
  assert.equal(await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).count(),0);
  orders[1].dispute={...orders[1].dispute,status:'responded',resolution:'I can arrange another delivery.'};
- await page.getByRole('button',{name:'Refresh orders'}).click();
+ await page.clock.fastForward(31_000);
+ await arrivedOrder.getByText('Review the farmer’s response and choose how to continue.',{exact:true}).waitFor();
  await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
  await arrivedOrder.getByText('Order issue resolved: Order not received.').waitFor();
  await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).waitFor();
+ await page.evaluate(()=>Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true}));
+ const readsWhileHidden=orderHistoryReads;
+ await page.clock.fastForward(31_000);
+ assert.equal(orderHistoryReads,readsWhileHidden,'A hidden tab should not poll order history');
+ orders[1].status='delivered';
+ await page.evaluate(()=>{delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'))});
+ await arrivedOrder.getByText('You confirmed receipt.',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:500});
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await page.waitForFunction(()=>window.scrollY>0);
