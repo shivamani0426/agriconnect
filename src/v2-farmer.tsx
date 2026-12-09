@@ -3,9 +3,36 @@ import {client,result} from './api';
 import {DirectOrders} from './v2-market';
 type Lot={lot_id:string;crop:string;grade:string;harvest_date:string;price_paise_per_kg:number;total_kg:number;available_kg:number;reserved_kg:number;delivered_kg:number;published:boolean;photo_path:string|null};
 type Seller={id:string;display_name:string};
+type Publication={
+ p_request:string;
+ p_crop:string;
+ p_grade:string;
+ p_date:string;
+ p_price:number;
+ p_quantity:number;
+ p_photo:string|null;
+};
+type SavedPublication={sellerId:string;details:Publication};
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(paise/100);
 const day=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
 const photoExtensions:Record<string,string>={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+function restorePublication(storageKey:string):SavedPublication|null{
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(storageKey)??'null');
+  const details=saved?.details;
+  if(typeof saved?.sellerId!=='string'||!uuid.test(saved.sellerId)||
+   typeof details?.p_request!=='string'||!uuid.test(details.p_request)||
+   typeof details.p_crop!=='string'||!details.p_crop||details.p_crop.length>100||
+   !['A','B','C'].includes(details.p_grade)||
+   typeof details.p_date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(details.p_date)||
+   !Number.isSafeInteger(details.p_price)||details.p_price<1||details.p_price>2147483647||
+   !Number.isFinite(details.p_quantity)||details.p_quantity<.001||details.p_quantity>10000)return null;
+  const {p_request,p_crop,p_grade,p_date,p_price,p_quantity,p_photo}=details;
+  if(p_photo!==null&&!Object.values(photoExtensions).some(ext=>p_photo===saved.sellerId+'/'+p_request+'.'+ext))return null;
+  return {sellerId:saved.sellerId,details:{p_request,p_crop,p_grade,p_date,p_price,p_quantity,p_photo}};
+ }catch{return null}
+}
 async function validatePhoto(file:File){
  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
  const matchesType=file.type==='image/jpeg'?[255,216,255].every((value,i)=>bytes[i]===value):
@@ -27,19 +54,26 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [section,setSection]=useState<'publish'|'inventory'|'orders'>('publish');
  const mounted=useRef(false),lock=useRef(false);
- // Publication intent survives network failures while this workspace is mounted.
  const draft=useRef<{signature:string;request:string;path:string|null;uploaded:boolean;file:File|null}|null>(null);
  const [photo,setPhoto]=useState<File|null>(null);
+ const storageKey='agriconnect:publication:'+uid;
+ const [savedPublication,setSavedPublication]=useState(()=>restorePublication(storageKey));
+ const recovered=savedPublication?.sellerId===seller?.id?savedPublication:null;
  async function refresh(){
   const [s,l]=await Promise.all([result(client().rpc('v2_my_seller')),result(client().rpc('v2_my_inventory'))]);
   if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[])}
  }
  useEffect(()=>{mounted.current=true;refresh().catch(()=>{if(mounted.current)setError('Unable to load your independent farmer workspace. Check the 2.0 test database configuration.')}).finally(()=>{if(mounted.current)setLoading(false)});return()=>{mounted.current=false}},[]);
  async function assertSession(){const {data,error}=await client().auth.getSession();if(!mounted.current||error||data.session?.user.id!==uid)throw new Error('Account changed. Sign in again.');}
+ function clearPublication(){
+  draft.current=null;
+  try{sessionStorage.removeItem(storageKey)}catch{/* Browser storage may be unavailable. */}
+  if(mounted.current)setSavedPublication(null);
+ }
  function checkPublicationError(error:{code:string;message:string}|null){
   if(error?.code==='PZ001'){
-   draft.current=null;
-   throw new Error('The photo upload expired. Publish again to upload a fresh copy.');
+   clearPublication();
+   throw new Error(recovered?'The saved photo expired. Enter the produce details again to publish a fresh copy.':'The photo upload expired. Publish again to upload a fresh copy.');
   }
   if(error)throw new Error(error.message);
  }
@@ -52,8 +86,34 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   await result(client().rpc('v2_register_seller',{p_name:String(fd.get('name')).trim()}));
   if(mounted.current){await refresh();setNotice('Your public farmer profile is saved.')}
  })}
+ async function preparePhoto(request:string,path:string){
+  const {data,error}=await client().rpc('v2_begin_web_photo',{p_request:request,p_extension:path.slice(path.lastIndexOf('.')+1)});
+  checkPublicationError(error);
+  if(data!==path)throw new Error('The photo upload could not be prepared. Try again.');
+  await assertSession();
+ }
+ async function sendPublication(intent:SavedPublication,form?:HTMLFormElement){
+  await assertSession();
+  // Once the publish request can be sent, keep the exact request and uploaded path for this tab.
+  try{sessionStorage.setItem(storageKey,JSON.stringify(intent))}catch{/* In-memory retries still work. */}
+  const {error}=await client().rpc('v2_publish_lot',intent.details);
+  checkPublicationError(error);
+  clearPublication();
+  if(mounted.current){
+   form?.reset();setPhoto(null);setSection('inventory');setNotice('Produce published directly to the marketplace.');
+   await refresh();
+  }
+ }
+ function resumePublication(){
+  if(!recovered)return;
+  void act(async()=>{
+   const {p_request,p_photo}=recovered.details;
+   if(p_photo)await preparePhoto(p_request,p_photo);
+   await sendPublication(recovered);
+  });
+ }
  function publish(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();const form=e.currentTarget,fd=new FormData(form);if(!seller)return;
+  e.preventDefault();const form=e.currentTarget,fd=new FormData(form);if(!seller||recovered)return;
   const crop=String(fd.get('crop')).trim(),grade=String(fd.get('grade')),date=String(fd.get('date')),price=Math.round(Number(fd.get('price'))*100),qty=Number(fd.get('quantity'));
   if(!crop||!Number.isSafeInteger(price)||price<1||price>2147483647||!Number.isFinite(qty)||qty<.001||qty>10000||Math.abs(qty*1000-Math.round(qty*1000))>1e-6||date>day()){setError('Enter valid produce, quantity, price and harvest date.');return}
   const file=photo;
@@ -69,12 +129,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
     draft.current={signature,request,path:ext?seller.id+'/'+request+'.'+ext:null,uploaded:false,file};
    }
    const attempt=draft.current;
-   if(file&&attempt.path){
-    const {data,error}=await client().rpc('v2_begin_web_photo',{p_request:attempt.request,p_extension:photoExtensions[file.type]});
-    checkPublicationError(error);
-    if(data!==attempt.path)throw new Error('The photo upload could not be prepared. Try again.');
-    await assertSession();
-   }
+   if(file&&attempt.path)await preparePhoto(attempt.request,attempt.path);
    if(file&&attempt.path&&!attempt.uploaded){
     const bucket=client().storage.from('v2-produce-photos');
     const {error:uploadError}=await bucket.upload(attempt.path,file,{contentType:file.type,upsert:false});
@@ -86,11 +141,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
     }
     attempt.uploaded=true;
    }
-   await assertSession();
-   const {error}=await client().rpc('v2_publish_lot',{p_crop:crop,p_grade:grade,p_date:date,p_price:price,p_quantity:qty,p_request:attempt.request,p_photo:attempt.path});
-   checkPublicationError(error);
-   draft.current=null;
-   if(mounted.current){form.reset();setPhoto(null);setSection('inventory');setNotice('Produce published directly to the marketplace.');await refresh()}
+   await sendPublication({sellerId:seller.id,details:{p_crop:crop,p_grade:grade,p_date:date,p_price:price,p_quantity:qty,p_request:attempt.request,p_photo:attempt.path}},form);
   })
  }
  function changeListing(e:React.FormEvent<HTMLFormElement>,lot:Lot){
@@ -104,7 +155,11 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  {loading?<p>Loading farm workspace…</p>:<><section className="panel"><h2>Public farmer identity</h2><form onSubmit={register}><label>Farmer name shown to customers<input name="name" key={seller?.id??'new'} defaultValue={seller?.display_name??displayName} required maxLength={100}/></label><p>Only your public seller name and produce information are displayed in the catalogue.</p><button disabled={busy}>{seller?'Save seller name':'Create seller profile'}</button></form></section>
  {seller&&<><div className="stats"><div><small>Listings</small><b>{lots.length}</b></div><div><small>Available kg</small><b>{lots.reduce((n,l)=>n+Number(l.available_kg),0).toLocaleString('en-IN',{maximumFractionDigits:3})}</b></div><div><small>Published</small><b>{lots.filter(l=>l.published&&l.available_kg>0).length}</b></div></div>
  <div className="category-tabs"><button className={section==='publish'?'active':'quiet'} onClick={()=>setSection('publish')} disabled={busy}>Publish produce</button><button className={section==='inventory'?'active':'quiet'} onClick={()=>setSection('inventory')} disabled={busy}>My inventory</button><button className={section==='orders'?'active':'quiet'} onClick={()=>setSection('orders')} disabled={busy}>Customer orders</button><button className="quiet" disabled={busy} onClick={()=>void act(refresh)}>Refresh</button></div>
- <section hidden={section!=='publish'} className="panel"><h2>Publish a harvest</h2><form onSubmit={publish}><label>Crop name<input name="crop" required maxLength={100}/></label><label>Harvest date<input name="date" type="date" defaultValue={day()} max={day()} required/></label><label>Quantity (kg)<input name="quantity" type="number" min=".001" max="10000" step=".001" required/></label><label>Farmer-declared grade<select name="grade"><option>A</option><option>B</option><option>C</option></select></label><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" required/></label><label>Actual produce photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setPhoto(e.target.files?.[0]??null)} disabled={busy}/></label><label className="checkline"><input type="checkbox" required/>I own this produce and confirm these details are accurate.</label><button disabled={busy}>Publish directly</button></form></section>
+ <section hidden={section!=='publish'} className="panel"><h2>Publish a harvest</h2>
+ {recovered?<div>
+  <p>A publication request is still pending for {recovered.details.p_crop} ({recovered.details.p_quantity} kg).</p>
+  <button type="button" onClick={resumePublication} disabled={busy}>Resume publication</button>
+ </div>:<form onSubmit={publish}><label>Crop name<input name="crop" required maxLength={100}/></label><label>Harvest date<input name="date" type="date" defaultValue={day()} max={day()} required/></label><label>Quantity (kg)<input name="quantity" type="number" min=".001" max="10000" step=".001" required/></label><label>Farmer-declared grade<select name="grade"><option>A</option><option>B</option><option>C</option></select></label><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" required/></label><label>Actual produce photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setPhoto(e.target.files?.[0]??null)} disabled={busy}/></label><label className="checkline"><input type="checkbox" required/>I own this produce and confirm these details are accurate.</label><button disabled={busy}>Publish directly</button></form>}</section>
  {section==='orders'&&<DirectOrders uid={uid} farmer={true}/>}{section==='inventory'&&<section className="panel"><h2>My inventory</h2>{lots.length===0?<p>No produce published yet.</p>:lots.map(lot=><article className="item" key={lot.lot_id}><div><h3>{lot.crop}</h3><p>{money(lot.price_paise_per_kg)}/kg · Declared grade {lot.grade}</p><p>{lot.available_kg} kg available · {lot.reserved_kg} kg reserved · {lot.delivered_kg} kg delivered</p><form onSubmit={e=>changeListing(e,lot)}><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" defaultValue={lot.price_paise_per_kg/100} required/></label><label className="checkline"><input type="checkbox" name="published" value="yes" defaultChecked={lot.published}/>Visible in marketplace</label><button disabled={busy}>Save listing</button></form></div></article>)}</section>}
  </>}</>}
  </section>
