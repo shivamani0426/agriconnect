@@ -42,13 +42,22 @@ an issue does not adjust inventory, order history, or simulated payments.
 Rankings exclude orders with unresolved issues, and each verified buyer
 contributes one equal-weight average per farmer.
 
+The proposed platform-operator role was retired in favor of direct order
+support between the customer and the selling farmer. Application roles cannot
+call the archived operator or listing-report functions.
+
 ## Product direction
 AgriConnect has two dashboards, one for independent farmers and one for customers. Each farmer manages orders and handles issues for their own sales directly. Farmers share a searchable marketplace with stock tracked separately for each listing. Each lot carries a stable seller ID, displayed farmer name, declared grade, price, quantity, harvest date and optional produce photo. Seller authorization uses server-controlled account identity.
 
-## 08A implemented foundation
+## Historical implementation notes
+
+The following sections describe the original candidate and release plan. The
+release status above describes the active marketplace.
+
+### 08A foundation
 Candidate schema in supabase/v2 (not in automatically applied migrations). Legacy accounts, FPOs, orders, photos and ONDC remain unchanged. Private seller mapping and lots; stock conservation constraint; farmer-only registration, publishing, price and visibility updates; own inventory; paginated authenticated catalogue; idempotent publication by seller and request ID; private dedicated photo bucket with seller-scoped uploads and published listing read policy. A seller can unpublish without deleting stock. Photo URLs are not included in catalogue; resolve per listing, then use short-lived signed URLs. No claim of verified quality. Actual storage content validation, upload cleanup and moderation are follow-up work; database tests exercise metadata and policies, not actual image processing.
 
-## Remaining sequence
+### Original implementation sequence
 08B — Farmer workspace, account onboarding with only two new roles, seller identity and photo upload.
 08C — Shared catalogue, farmer attribution, search/filter, private signed photos and listing lifecycle.
 08D — Persistent carts and atomic checkout across sellers. Stable lot IDs, server price/stock validation, deterministic lock order, idempotency across website and WhatsApp; one seller-specific order per farmer grouped by customer checkout. Farmer accepts/rejects and fulfils only own order. Customer cancellation before packing restores the exact allocation; define customer receipt/dispute workflow before rating eligibility. Do not implement real payments yet.
@@ -59,17 +68,17 @@ Candidate schema in supabase/v2 (not in automatically applied migrations). Legac
 08I — Operator-only administration, abuse reports, dispute handling and finance controls; no self-assigned administrator role.
 08J — Preserve sunset UI and complete PWA work; mobile and laptop acceptance, database/WhatsApp security and failure recovery.
 
-## Migration and rollback gates
+### Migration and rollback gates
 Do not apply the candidate schema to live production yet. Existing farmer and customer accounts can be reused. Legacy managers retain historical access only until an explicit conversion/retirement policy is agreed; never silently change permanent account roles. No legacy inventory is copied automatically: that would double-list physical stock. Before cutover reconcile legacy reserved, delivered, available and unpublished quantities per original farmer, finish or preserve outstanding orders in a read-only legacy workflow, obtain seller consent for public names/photos, and import only reconciled available stock with an auditable one-to-one source mapping. Historical orders and financial allocations stay unchanged. No delete or backdated reinterpretation of legacy data. Plan a controlled write freeze, backup/export and restore rehearsal, then explicit switch of website and WhatsApp together. Rollback must not recreate sold stock; reconcile post-cutover orders before any reversal. Neither ONDC nor the legacy live release is modified by 08A.
 
-## Cost and acceptance
+### Original cost and acceptance criteria
 No paid service, new dependency or production schema mutation. Production deployment and actual Meta photo delivery are not part of 08A. PWA PR #27 is separate and requires its failed CI gate to be resolved before claiming installation works. CI uses disposable PostgreSQL with legacy migrations first, then 08A candidate and isolated test fixtures.
 
-## Batched 08C–08F candidate
+### Batched 08C–08F candidate
 A shared authenticated market, photo resolution with short-lived signed URLs, server-persisted cart and revision checks, per-farmer orders, atomic checkout, stock restoration and customer-confirmed receipt are implemented in staging-only code. New schema stays under supabase/v2. For now commission is exactly zero: 100% of demo produce value goes to farmer, no delivery fees or actual money movement. Immutable order-line price snapshots and order totals are recorded; cancelled orders have simulated refund status. Reviews are numeric, one per delivered line, with at least three distinct buyers for top-rated visibility; top-selling ranks by delivered order count. This is a baseline, not fraud-resistant reputation scoring. UI search covers loaded catalogue pages; history displays the latest 100 orders. Real storage, concurrent checkout stress, persistent cross-reload checkout recovery, dispute handling, abuse detection, WhatsApp integration and actual payment settlement remain separate gates. No live migration or deployment.
 
-## 08G candidate
+### 08G candidate
 New service-role-only WhatsApp prepare path reuses existing authenticated webhook, allowlist, receipt deduplication, linked-account checks and transactional outbox. Disabled unless WA_DIRECT_MARKET_ENABLED=true and relay enabled; do not turn on before full cutover. Four-language menu labels; dynamic seller names, crop names, amounts and some status/error text remain untranslated. Select produce from paged lists, then see its farmer and photo (JPG/PNG, optional image header using short-lived signed URL; WebP falls back to text), select quantity presets, edit/remove first five cart lines, enter a demo address, confirm checkout, track latest five orders, cancel eligible orders with confirmation, confirm receipt and rate delivered lines. Farmer menu supports order transitions and simulated earnings; publishing and inventory remain web-based. Expiring opaque action state is bound to linked account and cart revision; cleanup clears pending address snapshots. No actual Meta delivery verified. Automatic proactive linking (08H), full cart/order pagination, localized dynamic content, farmer photo publishing on WhatsApp and platform administration are not finished. Manual consent-based linking available in both preview workspaces; never disable legacy route or apply candidate schema in production without controlled cutover.
 
-## 08H–08J candidate and release gates
+### 08H–08J candidate and release gates
 Automatic linking requires explicit consent, a verified test recipient, a configured approved Meta template containing exactly one quick reply (index 0) whose payload is LINK plus the generated UUID, and both server flags WA_DIRECT_MARKET_ENABLED and WA_DIRECT_INVITE_ENABLED. Frontend VITE_WA_DIRECT_INVITE_ENABLED is off by default. The worker reuses the protected scheduler and only attempts the existing allowlist (max five). A queued code is cleared on claim, expiration or cancellation cleanup; no ambiguous retry. The linked phone must actually reply/tap before wa_redeem links it; accepted by provider does not mean delivered. No live message or template creation performed. Manual linking remains available. No automatic template charges authorized. Operator allowlist must be provisioned by DB owner after explicit identity verification; no implicit manager promotion. Operator aggregates exclude addresses and phone numbers; report decisions have reasons and an audit trail; held listings cannot be republished until release; historical orders remain intact. Commission remains zero in simulation. PWA files from verified PR27 are integrated; native install and actual mobile device testing still pending. Run all disposable CI, then isolated staging with a separate database/test sender before production migration. No automatic legacy data import. Existing production remains unchanged. Remaining follow-ups: farmer WhatsApp publishing, full localization and order pagination, actual payment settlement, disputes and ranking-abuse prevention, storage/phone testing, restore rehearsal.
