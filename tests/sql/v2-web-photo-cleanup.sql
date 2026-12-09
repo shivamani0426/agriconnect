@@ -15,6 +15,10 @@ select public.v2_publish_lot('Web photo retains a listing','A',current_date,3000
 do $$ begin
  assert public.v2_begin_web_photo('08490000-0000-4000-8000-000000000002','png')
   =current_setting('test.web_published_photo'),'A lost publish response must remain retryable';
+ assert public.v2_publish_lot('Web photo retains a listing','A',current_date,3000,2,
+  '08490000-0000-4000-8000-000000000002',current_setting('test.web_published_photo'))
+  =(select lot_id from public.v2_my_inventory() where crop='Web photo retains a listing'),
+  'A retry of the original request must return its existing listing';
  assert public.v2_begin_web_photo('08490000-0000-4000-8000-000000000001','png')
   =current_setting('test.web_expired_photo'),'An ambiguous upload may retry the same path';
 end $$;

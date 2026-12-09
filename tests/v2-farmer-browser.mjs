@@ -56,8 +56,9 @@ try{
   if(p.endsWith('/rpc/v2_publish_lot')){
    const b=req.postDataJSON();attempts.push(b);
    if(!lots.length)lots=[{lot_id:lid,crop:b.p_crop,grade:b.p_grade,harvest_date:b.p_date,price_paise_per_kg:b.p_price,total_kg:b.p_quantity,available_kg:b.p_quantity,reserved_kg:0,delivered_kg:0,published:true,photo_path:b.p_photo}];
-   if(attempts.length===1)return send({message:'Temporary network error',code:'TEST'},503);
-   assert.equal(b.p_request,attempts[0].p_request);return send(lid);
+   assert.deepEqual(b,attempts[0]);
+   if(attempts.length<=2)return route.abort('failed');
+   return send(lid);
   }
   if(p.endsWith('/rpc/v2_set_listing')){const b=req.postDataJSON();assert.equal(b.p_id,lid);lots[0].price_paise_per_kg=b.p_price;lots[0].published=b.p_published;return send(null)}
   legacyCalls.push(p);return send([]);
@@ -90,13 +91,24 @@ try{
  await page.getByRole('alert').filter({hasText:'The photo upload expired'}).waitFor();
  assert.deepEqual(uploads,[]);
  await page.getByRole('button',{name:'Publish directly'}).click();
- await page.getByRole('alert').filter({hasText:'Temporary network error'}).waitFor();
+ await page.getByRole('alert').filter({hasText:'Failed to fetch'}).waitFor();
  await page.getByRole('button',{name:'Publish directly'}).click();
+ await page.getByRole('alert').filter({hasText:'Failed to fetch'}).waitFor();
+ const storageKey='agriconnect:publication:'+uid;
+ const saved=await page.evaluate(key=>JSON.parse(sessionStorage.getItem(key)),storageKey);
+ assert.deepEqual(saved,{sellerId:sid,details:attempts[0]});
+
+ await page.reload();
+ await page.getByText('A publication request is still pending for Tomatoes (10 kg).').waitFor();
+ assert.equal(attempts.length,2,'Reloading should not submit the request automatically');
+ await page.getByRole('button',{name:'Resume publication'}).click();
  await page.getByRole('heading',{name:'My inventory',exact:true}).waitFor();
- assert.equal(attempts.length,2);assert.equal(attempts[0].p_request,attempts[1].p_request);
+ assert.equal(attempts.length,3);
+ assert.deepEqual(attempts,[saved.details,saved.details,saved.details]);
  assert.deepEqual(uploads,[sid+'/'+attempts[0].p_request+'.png']);
  assert.notEqual(photoDrafts[0],uploads[0]);
- assert.deepEqual(photoDrafts.slice(1),[uploads[0],uploads[0]]);
+ assert.deepEqual(photoDrafts.slice(1),[uploads[0],uploads[0],uploads[0]]);
+ assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),storageKey),null);
  assert.equal(attempts[0].p_photo,uploads[0]);
  assert.equal(attempts[1].p_photo,uploads[0]);
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'My inventory',exact:true})}).last();
@@ -128,5 +140,5 @@ try{
  assert.equal(await page.getByRole('button',{name:'Open customer dashboard',exact:true}).count(),1);
  assert.deepEqual(legacyCalls,[]);assert.deepEqual(errors,[]);
  await page.close();
- console.log('PASS: seller registration, listing retries, inventory, farmer response to an order issue, and clean sign-out');
+ console.log('PASS: seller registration, listing retry after reload, inventory, farmer response to an order issue, and clean sign-out');
 }finally{await browser?.close();server.kill()}

@@ -34,6 +34,10 @@ use the same seller and stock rules as the web dashboard. The relay worker
 cleans up abandoned private photo uploads.
 New web photo uploads expire after one day if they are still unattached. The
 same worker deletes expired uploads through the Storage API.
+After an interrupted web publication, the farmer can resume the same request
+from the same tab after reloading. The tab saves the request and uploaded photo
+path until confirmation, and the database returns the existing listing if the
+first request already succeeded.
 
 After dispatch, a customer can report an issue from the web order history.
 Only the farmer for that order can respond, and the customer can accept
