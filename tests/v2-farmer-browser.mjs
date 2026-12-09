@@ -9,6 +9,7 @@ const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base
 const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
 let browser,seller=null,lots=[],attempts=[],uploads=[],photoDrafts=[],legacyCalls=[];
 let expireNextPhotoDraft=false;
+let accountRole='manager';
 const orderIssue={category:'not_received',details:'The test delivery did not arrive.',status:'open',resolution:null};
 const order={id:'08410000-0000-4000-8000-000000000001',created_at:'2026-11-29T00:00:00Z',status:'arrived',seller_name:'Local Test Farm',address:'Demo address',gross_paise:3000,farmer_paise:3000,platform_paise:0,payment_status:'simulated_paid',lines:[],dispute:orderIssue};
 try{
@@ -23,7 +24,12 @@ try{
   if(req.method()==='OPTIONS')return send({});
   if(p==='/auth/v1/user')return send(user);
  if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
-  if(p.endsWith('/profiles'))return send({display_name:'Test Farmer',account_role:'farmer'});
+  if(p.endsWith('/profiles'))return send({display_name:'Test Farmer',account_role:accountRole});
+  if(p.endsWith('/rpc/v2_choose_legacy_role')){
+   assert.deepEqual(req.postDataJSON(),{p_role:'farmer'});
+   accountRole='farmer';
+   return send(accountRole);
+  }
   if(p.endsWith('/rpc/v2_order_history'))return send([order]);
   if(p.endsWith('/rpc/v2_earnings'))return send({delivered_paise:0,pending_paise:3000,cancelled_paise:0});
   if(p.endsWith('/rpc/v2_respond_order_dispute')){
@@ -64,6 +70,11 @@ try{
   legacyCalls.push(p);return send([]);
  });
  await page.goto(origin);
+ await page.getByRole('heading',{name:'Choose your AgriConnect dashboard'}).waitFor();
+ assert.equal(await page.getByText('FPO manager dashboard',{exact:true}).count(),0);
+ await page.getByLabel('Marketplace role').selectOption('farmer');
+ await page.getByLabel('I understand this is a one-time choice.').check();
+ await page.getByRole('button',{name:'Open dashboard',exact:true}).click();
  await page.getByRole('heading',{name:'My farm',exact:true}).waitFor();
  await page.getByLabel('Farmer name shown to customers').fill('Local Test Farm');
  await page.getByRole('button',{name:'Create seller profile'}).click();
