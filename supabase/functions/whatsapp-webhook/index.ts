@@ -4,6 +4,7 @@ import { classifyResponse, relayWithRetry } from './relay.mjs';
 import {createRelay,authorizeWorker} from './transport.mjs';
 import {drainInvites,inviteConfig} from './invite.mjs';
 import {createMedia} from './media.mjs';
+import {createDirectPhotos} from './direct-photos.mjs';
 declare const EdgeRuntime: {waitUntil(promise:Promise<unknown>):void} | undefined;
 // Release default: direct farmer marketplace. An explicit false remains a rollback override.
 const env=(name:string)=>name==='WA_DIRECT_MARKET_ENABLED'?(Deno.env.get(name)??'true'):name==='WA_DIRECT_INVITE_ENABLED'?'false':Deno.env.get(name);
@@ -89,9 +90,10 @@ async function dispatch(phone:string,id:string){
  })().catch(()=>console.warn('wa_relay_worker_failed')));
 }
 const media=createMedia({env,rpc,dbHeaders,dispatch,defer,report:(event:string)=>console.warn(event)});
+const directPhotos=createDirectPhotos({env,rpc,dbHeaders,dispatch,defer,report:(event:string)=>console.warn(event)});
 const relayHandler=createHandler({env,prepare:relay.prepare,statusCallback:relay.statusCallback,dispatch,report:(event:string)=>console.warn(event)});
 const advancedHandler=createHandler({env,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('wa_advanced_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,media:media.start,dispatch,report:(event:string)=>console.warn(event)});
-const directHandler=createHandler({env,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('v2_wa_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,dispatch,report:(event:string)=>console.warn(event)});
+const directHandler=createHandler({env,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('v2_wa_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,media:directPhotos.start,dispatch,report:(event:string)=>console.warn(event)});
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 Deno.serve(async req=>{
  const path=new URL(req.url).pathname;
@@ -105,6 +107,7 @@ Deno.serve(async req=>{
    if(path.endsWith('/health'))return json({...await relay.health(),direct_market_enabled:env('WA_DIRECT_MARKET_ENABLED')==='true',direct_invite_configured:Boolean(inviteConfig(env)),advanced_enabled:advanced,voice_configured:advanced&&media.voiceConfigured(),photo_enabled:advanced&&env('WA_PHOTO_ENABLED')==='true'});
    const result=await relay.drain();
    if(env('WA_DIRECT_MARKET_ENABLED')==='true'){await rpc('v2_wa_cleanup',{});await drainInvites({env,rpc,report:(event:string)=>console.info(event)});}
+   await defer(directPhotos.cleanup().catch(()=>console.warn('wa_publish_photo_cleanup_failed')));
    if(advanced)await defer(media.cleanup().catch(()=>console.warn('wa_media_cleanup_failed')));
    return json(result);
   }
