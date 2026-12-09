@@ -7,6 +7,7 @@ export const orderIssueLabels={
 
 export type OrderIssue={
  category:keyof typeof orderIssueLabels;
- status:'open'|'resolved'|'dismissed';
+ status:'open'|'responded'|'resolved';
+ details:string;
  resolution:string|null;
 };

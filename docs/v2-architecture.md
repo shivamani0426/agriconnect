@@ -21,16 +21,17 @@ Web and WhatsApp order history use the checkout timestamp and order ID together
 as the cursor, including for orders created in the same multi-farmer checkout.
 The WhatsApp menu can open a visible order from any history page.
 
-After dispatch, a buyer can report one issue per order from the web order
-history. An open issue pauses receipt and rating actions across web and
-WhatsApp. An authorized operator can resolve or dismiss it with an audited
-reason shown to the buyer. Closing an issue does not adjust inventory,
-order history, or simulated payments. Farmers see the category and status
-on their own orders. Rankings exclude orders with open issues, and each
-verified buyer contributes one equal-weight average per farmer.
+After dispatch, a customer can report an issue from the web order history.
+Only the farmer for that order can respond, and the customer can accept
+the response or request another. Pending issues pause receipt and rating
+actions across web and WhatsApp. The issue and response are visible to
+the customer and selling farmer, with a record of each action. Resolving
+an issue does not adjust inventory, order history, or simulated payments.
+Rankings exclude orders with unresolved issues, and each verified buyer
+contributes one equal-weight average per farmer.
 
 ## Product direction
-Two trading participants: independent farmer sellers and customers. No FPO manager approval, stock pooling across sellers, or intermediary commission. A secure operator workspace is not a trading participant. All farmers share one searchable marketplace, not one writable stock balance. Every lot carries a stable public seller ID, public farmer name, declared grade, price, quantity, harvest date and optional actual produce photo. Seller authorization uses server-controlled identity, never client metadata.
+AgriConnect has two dashboards, one for independent farmers and one for customers. Each farmer manages orders and handles issues for their own sales directly. Farmers share a searchable marketplace with stock tracked separately for each listing. Each lot carries a stable seller ID, displayed farmer name, declared grade, price, quantity, harvest date and optional produce photo. Seller authorization uses server-controlled account identity.
 
 ## 08A implemented foundation
 Candidate schema in supabase/v2 (not in automatically applied migrations). Legacy accounts, FPOs, orders, photos and ONDC remain unchanged. Private seller mapping and lots; stock conservation constraint; farmer-only registration, publishing, price and visibility updates; own inventory; paginated authenticated catalogue; idempotent publication by seller and request ID; private dedicated photo bucket with seller-scoped uploads and published listing read policy. A seller can unpublish without deleting stock. Photo URLs are not included in catalogue; resolve per listing, then use short-lived signed URLs. No claim of verified quality. Actual storage content validation, upload cleanup and moderation are follow-up work; database tests exercise metadata and policies, not actual image processing.

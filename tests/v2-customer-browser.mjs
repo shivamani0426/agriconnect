@@ -33,7 +33,6 @@ try{
  if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
  if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
- if(p.endsWith('/rpc/v2_is_operator'))return send(false);
  if(p.endsWith('/rpc/v2_search_catalogue')){
   const b=req.postDataJSON();
   return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&
@@ -63,7 +62,12 @@ try{
  if(p.endsWith('/rpc/v2_open_order_dispute')){
   const b=req.postDataJSON();
   assert.deepEqual(b,{p_order:'order-2',p_category:'not_received',p_details:'The produce did not arrive.'});
-  orders[1].dispute={category:b.p_category,status:'open',resolution:null};
+  orders[1].dispute={category:b.p_category,details:b.p_details,status:'open',resolution:null};
+  return send(null);
+ }
+ if(p.endsWith('/rpc/v2_decide_order_response')){
+  assert.deepEqual(req.postDataJSON(),{p_order:'order-2',p_accept:true,p_response:'I can arrange another delivery.'});
+  orders[1].dispute.status='resolved';
   return send(null);
  }
  unexpected.push(p);return send([]);
@@ -116,8 +120,13 @@ try{
  await arrivedOrder.getByLabel('Issue',{exact:true}).selectOption('not_received');
  await arrivedOrder.getByLabel('What happened?').fill('The produce did not arrive.');
  await arrivedOrder.getByRole('button',{name:'Send order issue'}).click();
- await arrivedOrder.getByText('Order issue under review: Order not received.').waitFor();
+ await arrivedOrder.getByText('Order issue awaiting farmer response: Order not received.').waitFor();
  assert.equal(await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).count(),0);
+ orders[1].dispute={...orders[1].dispute,status:'responded',resolution:'I can arrange another delivery.'};
+ await page.getByRole('button',{name:'Refresh orders'}).click();
+ await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
+ await arrivedOrder.getByText('Order issue resolved: Order not received.').waitFor();
+ await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).waitFor();
  await page.setViewportSize({width:390,height:500});
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await page.waitForFunction(()=>window.scrollY>0);

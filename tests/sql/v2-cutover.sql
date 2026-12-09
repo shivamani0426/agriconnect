@@ -104,10 +104,10 @@ end $$;
 
 reset role;
 insert into auth.users(id,email) values
- ('08110000-0000-4000-8000-000000000005','cutover-operator@example.test'),
+ ('08110000-0000-4000-8000-000000000005','cutover-second-buyer@example.test'),
  ('08110000-0000-4000-8000-000000000006','cutover-outsider@example.test');
 insert into public.profiles(id,display_name,account_role) values
- ('08110000-0000-4000-8000-000000000005','Operator','customer'),
+ ('08110000-0000-4000-8000-000000000005','Second buyer','customer'),
  ('08110000-0000-4000-8000-000000000006','Other buyer','customer');
 select set_config('test.support_order',(select o.id::text from private.v2_orders o join private.v2_sellers s on s.id=o.seller_id
  where s.display_name='Cutover test farm'),true);
@@ -127,65 +127,81 @@ do $$ begin
  exception when raise_exception then
   if sqlerrm<>'Order is unavailable for dispute' then raise; end if;
  end;
- begin
-  perform public.v2_operator_order_disputes();
-  raise exception 'Unauthorized buyer read dispute queue';
- exception when raise_exception then
-  if sqlerrm<>'Operator access required' then raise; end if;
- end;
  assert not has_function_privilege('anon','public.v2_open_order_dispute(uuid,text,text)','EXECUTE');
  assert not has_table_privilege('authenticated','private.v2_order_disputes','SELECT');
 end $$;
 
 select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000003',true);
-do $$ begin
- begin
-  perform public.v2_open_order_dispute(current_setting('test.support_order')::uuid,'not_received','No parcel arrived');
-  raise exception 'A dispute can be opened with nobody assigned';
- exception when raise_exception then
-  if sqlerrm<>'Order support is currently unavailable' then raise; end if;
- end;
-end $$;
-reset role;
-insert into private.v2_operators(user_id) values ('08110000-0000-4000-8000-000000000005');
-set local role authenticated;
 select public.v2_open_order_dispute(current_setting('test.support_order')::uuid,'not_received','No parcel arrived');
 select public.v2_open_order_dispute(current_setting('test.support_order')::uuid,'not_received','No parcel arrived');
 do $$ begin
  begin
   perform public.v2_transition(current_setting('test.support_order')::uuid,'delivered');
-  raise exception 'Receipt completed during open dispute';
+  raise exception 'Receipt completed during open issue';
  exception when raise_exception then
   if sqlerrm<>'Receipt is on hold while this order dispute is open' then raise; end if;
  end;
- begin
-  perform public.v2_operator_close_dispute(current_setting('test.support_order')::uuid,'dismissed','Unauthorized action');
-  raise exception 'Customer closed their own dispute';
- exception when raise_exception then
-  if sqlerrm<>'Operator access required' then raise; end if;
- end;
 end $$;
 
-select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000005',true);
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000004',true);
 do $$ begin
- assert jsonb_array_length(public.v2_operator_order_disputes())=1,'Retry created another dispute';
- assert public.v2_operator_order_disputes()->0->>'details'='No parcel arrived';
- assert not(public.v2_operator_order_disputes()->0 ? 'address'),'Operator queue leaked delivery address';
+ begin
+  perform public.v2_respond_order_dispute(current_setting('test.support_order')::uuid,'Wrong farmer account');
+  raise exception 'Unrelated farmer responded to issue';
+ exception when raise_exception then
+  if sqlerrm<>'Order is unavailable for dispute' then raise; end if;
+ end;
+ assert not exists(select 1 from jsonb_array_elements(public.v2_order_history(null,null,10)) a
+  where a->>'id'=current_setting('test.support_order'));
 end $$;
-select public.v2_operator_close_dispute(current_setting('test.support_order')::uuid,'resolved','Seller confirmed delivery timing.');
+
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000002',true);
+do $$ begin
+ assert public.v2_order_history(null,null,10)->0->'dispute'->>'details'='No parcel arrived';
+end $$;
+select public.v2_respond_order_dispute(current_setting('test.support_order')::uuid,'Initial response from the farmer');
+
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000003',true);
+select public.v2_decide_order_response(current_setting('test.support_order')::uuid,false,'Initial response from the farmer');
+
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000002',true);
+select public.v2_respond_order_dispute(current_setting('test.support_order')::uuid,'The farmer can arrange another delivery.');
+
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000006',true);
+do $$ begin
+ begin
+  perform public.v2_decide_order_response(current_setting('test.support_order')::uuid,true,'The farmer can arrange another delivery.');
+  raise exception 'Unrelated buyer closed an issue';
+ exception when raise_exception then
+  if sqlerrm<>'Order is unavailable for dispute' then raise; end if;
+ end;
+end $$;
 
 select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000003',true);
 do $$ begin
  assert exists(select 1 from jsonb_array_elements(public.v2_order_history(null,null,10)) a
-  where a->>'id'=current_setting('test.support_order') and a->'dispute'->>'resolution'='Seller confirmed delivery timing.');
+  where a->>'id'=current_setting('test.support_order') and a->'dispute'->>'resolution'='The farmer can arrange another delivery.');
+ begin
+  perform public.v2_decide_order_response(current_setting('test.support_order')::uuid,true,'Initial response from the farmer');
+  raise exception 'Buyer accepted a stale response';
+ exception when raise_exception then
+  if sqlerrm<>'The farmer’s response has changed. Refresh this order.' then raise; end if;
+ end;
+ begin
+  perform public.v2_transition(current_setting('test.support_order')::uuid,'delivered');
+  raise exception 'Receipt completed before the response was accepted';
+ exception when raise_exception then
+  if sqlerrm<>'Receipt is on hold while this order dispute is open' then raise; end if;
+ end;
 end $$;
+select public.v2_decide_order_response(current_setting('test.support_order')::uuid,true,'The farmer can arrange another delivery.');
 select public.v2_transition(current_setting('test.support_order')::uuid,'delivered');
 select public.v2_review(current_setting('test.support_line')::uuid,4);
 
 reset role;
 do $$ begin
- assert exists(select 1 from private.v2_operator_audit
- where action='order_dispute_resolved' and subject_id=current_setting('test.support_order')::uuid);
+ assert (select array_agg(event order by id)=array['opened','responded','reopened','responded','accepted']
+ from private.v2_order_dispute_events where order_id=current_setting('test.support_order')::uuid);
  assert (select payment_status='simulated_paid' from private.v2_orders where id=current_setting('test.support_order')::uuid);
 end $$;
 

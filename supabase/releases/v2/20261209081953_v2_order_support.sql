@@ -3,22 +3,30 @@ create table private.v2_order_disputes (
  order_id uuid primary key references private.v2_orders(id),
  category text not null check (category in ('not_received','wrong_items','quality','other')),
  details text not null check (length(details) between 5 and 500),
- status text not null default 'open' check (status in ('open','resolved','dismissed')),
+ status text not null default 'open' check (status in ('open','responded','resolved')),
  created_at timestamptz not null default clock_timestamp(),
  closed_at timestamptz,
  resolution text,
- check ((status='open' and closed_at is null and resolution is null)
-     or (status<>'open' and closed_at is not null and resolution is not null and length(resolution) between 5 and 300))
+ check (
+  (status='open' and closed_at is null and resolution is null)
+  or (status in ('responded','resolved') and resolution is not null and length(resolution) between 5 and 300
+      and (closed_at is not null)=(status='resolved'))
+ )
 );
 alter table private.v2_order_disputes enable row level security;
 revoke all on private.v2_order_disputes from public,anon,authenticated,service_role;
-create index v2_open_order_disputes on private.v2_order_disputes(created_at,order_id) where status='open';
 
-create function private.v2_dispute_support_available()
-returns boolean language sql stable set search_path='' as $$
- select exists(select 1 from private.v2_operators o join public.profiles p on p.id=o.user_id
-               where o.enabled and p.account_role in ('farmer','customer'))
-$$;
+create table private.v2_order_dispute_events (
+ id bigint generated always as identity primary key,
+ order_id uuid not null references private.v2_order_disputes(order_id),
+ actor_id uuid not null references public.profiles(id),
+ event text not null check (event in ('opened','responded','accepted','reopened')),
+ note text,
+ created_at timestamptz not null default clock_timestamp()
+);
+alter table private.v2_order_dispute_events enable row level security;
+revoke all on private.v2_order_dispute_events from public,anon,authenticated,service_role;
+create index v2_dispute_events_order on private.v2_order_dispute_events(order_id,id);
 
 create function private.v2_open_order_dispute(p_order uuid,p_category text,p_details text)
 returns void language plpgsql security definer set search_path='' as $$
@@ -46,51 +54,56 @@ begin
   if previous.category=p_category and previous.details=btrim(p_details) then return; end if;
   raise exception 'A dispute already exists for this order';
  end if;
- if not private.v2_dispute_support_available() then raise exception 'Order support is currently unavailable'; end if;
  insert into private.v2_order_disputes(order_id,category,details) values(p_order,p_category,btrim(p_details));
+ insert into private.v2_order_dispute_events(order_id,actor_id,event) values(p_order,auth.uid(),'opened');
 end;
 $$;
 
-create function private.v2_operator_order_disputes()
-returns jsonb language plpgsql stable security definer set search_path='' as $$
-begin
- if not private.v2_is_operator() then raise exception 'Operator access required'; end if;
- return coalesce((
-  select jsonb_agg(to_jsonb(q) order by q.created_at,q.order_id)
-  from (
-   select d.order_id,d.category,d.details,d.created_at,o.status as order_status,s.display_name as seller_name
-   from private.v2_order_disputes d
-   join private.v2_orders o on o.id=d.order_id
-   join private.v2_sellers s on s.id=o.seller_id
-   where d.status='open'
-   order by d.created_at,d.order_id limit 50
-  ) q
- ),'[]'::jsonb);
-end;
-$$;
-
-create function private.v2_operator_close_dispute(p_order uuid,p_outcome text,p_reason text)
+create function private.v2_respond_order_dispute(p_order uuid,p_response text)
 returns void language plpgsql security definer set search_path='' as $$
 begin
- if not private.v2_is_operator() then raise exception 'Operator access required'; end if;
- if p_outcome is null or p_outcome not in ('resolved','dismissed')
-    or p_reason is null or length(btrim(p_reason)) not between 5 and 300 then
-  raise exception 'Choose an outcome and enter 5 to 300 characters';
+ if auth.uid() is null or private.account_role() is distinct from 'farmer' then
+  raise exception 'Farmer account required';
  end if;
- perform 1 from private.v2_orders where id=p_order for update;
- update private.v2_order_disputes
- set status=p_outcome,resolution=btrim(p_reason),closed_at=clock_timestamp()
+ if p_response is null or length(btrim(p_response)) not between 5 and 300 then
+  raise exception 'Enter a response between 5 and 300 characters';
+ end if;
+ perform 1 from private.v2_orders o join private.v2_sellers s on s.id=o.seller_id
+ where o.id=p_order and s.owner_id=auth.uid() for update of o;
+ if not found then raise exception 'Order is unavailable for dispute'; end if;
+ update private.v2_order_disputes set status='responded',resolution=btrim(p_response)
  where order_id=p_order and status='open';
- if not found then raise exception 'Open dispute unavailable'; end if;
- insert into private.v2_operator_audit(operator_id,action,subject_id,reason)
- values(auth.uid(),'order_dispute_'||p_outcome,p_order,btrim(p_reason));
+ if not found then raise exception 'Open order issue unavailable'; end if;
+ insert into private.v2_order_dispute_events(order_id,actor_id,event,note)
+ values(p_order,auth.uid(),'responded',btrim(p_response));
+end;
+$$;
+
+create function private.v2_decide_order_response(p_order uuid,p_accept boolean,p_response text)
+returns void language plpgsql security definer set search_path='' as $$
+begin
+ if auth.uid() is null or private.account_role() is distinct from 'customer' then
+  raise exception 'Customer account required';
+ end if;
+ if p_accept is null or p_response is null then raise exception 'Choose an outcome'; end if;
+ perform 1 from private.v2_orders o join private.v2_checkouts c on c.id=o.checkout_id
+ where o.id=p_order and c.customer_id=auth.uid() for update of o;
+ if not found then raise exception 'Order is unavailable for dispute'; end if;
+ update private.v2_order_disputes
+ set status=case when p_accept then 'resolved' else 'open' end,
+     resolution=case when p_accept then resolution end,
+     closed_at=case when p_accept then clock_timestamp() end
+ where order_id=p_order and status='responded' and resolution=p_response;
+ if not found then raise exception 'The farmer’s response has changed. Refresh this order.'; end if;
+ insert into private.v2_order_dispute_events(order_id,actor_id,event)
+ values(p_order,auth.uid(),case when p_accept then 'accepted' else 'reopened' end);
 end;
 $$;
 
 create function private.v2_guard_disputed_receipt()
 returns trigger language plpgsql set search_path='' as $$
 begin
- if exists(select 1 from private.v2_order_disputes where order_id=new.id and status='open') then
+ if exists(select 1 from private.v2_order_disputes where order_id=new.id and status<>'resolved') then
   raise exception 'Receipt is on hold while this order dispute is open';
  end if;
  return new;
@@ -114,7 +127,7 @@ begin
  where l.id=p_line and o.status='delivered' and c.customer_id=auth.uid()
  for update of o;
  if not found then raise exception 'Review available only after confirming receipt'; end if;
- if exists(select 1 from private.v2_order_disputes where order_id=order_key and status='open') then
+ if exists(select 1 from private.v2_order_disputes where order_id=order_key and status<>'resolved') then
   raise exception 'Review is on hold while this order dispute is open';
  end if;
  insert into private.v2_reviews(line_id,stars) values(p_line,p_stars) on conflict(line_id) do nothing;
@@ -135,7 +148,7 @@ begin
    select o.id,o.seller_id,c.customer_id from private.v2_orders o
    join private.v2_checkouts c on c.id=o.checkout_id
    where o.status='delivered' and not exists(
-    select 1 from private.v2_order_disputes d where d.order_id=o.id and d.status='open')
+    select 1 from private.v2_order_disputes d where d.order_id=o.id and d.status<>'resolved')
   ), selling as (
    select s.id as seller_id,s.display_name,count(*) as delivered_orders
    from eligible e join private.v2_sellers s on s.id=e.seller_id
@@ -164,23 +177,23 @@ create function public.v2_open_order_dispute(p_order uuid,p_category text,p_deta
 returns void language sql security invoker set search_path='' as $$
  select private.v2_open_order_dispute(p_order,p_category,p_details)
 $$;
-create function public.v2_operator_order_disputes()
-returns jsonb language sql stable security invoker set search_path='' as $$
- select private.v2_operator_order_disputes()
-$$;
-create function public.v2_operator_close_dispute(p_order uuid,p_outcome text,p_reason text)
+create function public.v2_respond_order_dispute(p_order uuid,p_response text)
 returns void language sql security invoker set search_path='' as $$
- select private.v2_operator_close_dispute(p_order,p_outcome,p_reason)
+ select private.v2_respond_order_dispute(p_order,p_response)
+$$;
+create function public.v2_decide_order_response(p_order uuid,p_accept boolean,p_response text)
+returns void language sql security invoker set search_path='' as $$
+ select private.v2_decide_order_response(p_order,p_accept,p_response)
 $$;
 
-revoke all on function private.v2_guard_disputed_receipt(),private.v2_dispute_support_available() from public,anon,authenticated,service_role;
+revoke all on function private.v2_guard_disputed_receipt() from public,anon,authenticated,service_role;
 revoke all on function private.v2_open_order_dispute(uuid,text,text),public.v2_open_order_dispute(uuid,text,text),
- private.v2_operator_order_disputes(),public.v2_operator_order_disputes(),
- private.v2_operator_close_dispute(uuid,text,text),public.v2_operator_close_dispute(uuid,text,text)
+ private.v2_respond_order_dispute(uuid,text),public.v2_respond_order_dispute(uuid,text),
+ private.v2_decide_order_response(uuid,boolean,text),public.v2_decide_order_response(uuid,boolean,text)
 from public,anon,authenticated,service_role;
 grant execute on function private.v2_open_order_dispute(uuid,text,text),public.v2_open_order_dispute(uuid,text,text),
- private.v2_operator_order_disputes(),public.v2_operator_order_disputes(),
- private.v2_operator_close_dispute(uuid,text,text),public.v2_operator_close_dispute(uuid,text,text)
+ private.v2_respond_order_dispute(uuid,text),public.v2_respond_order_dispute(uuid,text),
+ private.v2_decide_order_response(uuid,boolean,text),public.v2_decide_order_response(uuid,boolean,text)
 to authenticated;
 
 -- Only the already-authorized order projection can expose dispute status.
@@ -205,9 +218,8 @@ begin
    'platform_paise', page.platform_paise,
    'payment_status', page.payment_status,
    'created_at', page.created_at,
-   'order_support_available', account_kind='customer' and private.v2_dispute_support_available(),
    'dispute', (select jsonb_build_object('category',d.category,'status',d.status,
-     'resolution',case when account_kind='customer' then d.resolution end)
+     'details',d.details,'resolution',d.resolution)
      from private.v2_order_disputes d where d.order_id=page.id),
    'lines', (
     select jsonb_agg(jsonb_build_object(
@@ -336,13 +348,13 @@ begin
   body:=left(o->>'seller_name',100)||E'\n'||(o->>'status')||' · ₹'||((o->>'gross_paise')::numeric/100)::text;
   for line in select value from jsonb_array_elements(o->'lines') loop body:=body||E'\n'||left(line->>'crop',35)||' · '||(line->>'quantity_kg')||' kg';end loop;
   opts:='[]';
-  if o->'dispute'->>'status'='open' then
+  if o->'dispute'->>'status' in ('open','responded') then
    body:=body||E'\n'||case l when 'kn' then 'ಆರ್ಡರ್ ಸಮಸ್ಯೆಯ ಪರಿಶೀಲನೆ ನಡೆಯುತ್ತಿದೆ.' when 'te' then 'ఆర్డర్ సమస్యను పరిశీలిస్తున్నారు.' when 'hi' then 'ऑर्डर की समस्या की समीक्षा जारी है।' else 'Order issue under review.' end;
   end if;
   if role_name='farmer' then next_status:=case o->>'status' when 'pending' then 'accepted' when 'accepted' then 'packed' when 'packed' then 'dispatched' when 'dispatched' then 'arrived' end;
    if next_status is not null then opts:=opts||jsonb_build_array(private.v2_wa_action(l,next_status,'transition',jsonb_build_object('order',oid,'next',next_status)));end if;
-  elsif o->>'status'='arrived' and o->'dispute'->>'status' is distinct from 'open' then opts:=opts||jsonb_build_array(private.v2_wa_action(l,'received','transition',jsonb_build_object('order',oid,'next','delivered')));
-  elsif o->>'status'='delivered' and o->'dispute'->>'status' is distinct from 'open' then
+  elsif o->>'status'='arrived' and coalesce(o->'dispute'->>'status','resolved')='resolved' then opts:=opts||jsonb_build_array(private.v2_wa_action(l,'received','transition',jsonb_build_object('order',oid,'next','delivered')));
+  elsif o->>'status'='delivered' and coalesce(o->'dispute'->>'status','resolved')='resolved' then
    for line in select value from jsonb_array_elements(o->'lines') where value->>'stars' is null limit 5 loop opts:=opts||jsonb_build_array(jsonb_build_object('label',left(private.v2_wa_phrase(l,'review'),12)||' '||left(line->>'crop',10),'act','reviewchoose','order',oid,'line',line->'id'));end loop;
   end if;
   if o->>'status' in ('pending','accepted') or (role_name='farmer' and o->>'status'='packed') then opts:=opts||jsonb_build_array(private.v2_wa_action(l,'cancel','cancelcheck',jsonb_build_object('order',oid)));end if;
