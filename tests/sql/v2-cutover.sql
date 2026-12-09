@@ -31,7 +31,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261209154921_v2_whatsapp_review_pages.sql
 \ir ../../supabase/releases/v2/20261209155647_v2_whatsapp_market_language.sql
 \ir ../../supabase/releases/v2/20261209160430_v2_whatsapp_custom_quantity.sql
-\ir ../../supabase/releases/v2/20261209160844_v2_retire_operator_access.sql
+\ir ../../supabase/releases/v2/20261209161237_v2_retire_operator_access.sql
 
 savepoint archived_operator_access;
 
