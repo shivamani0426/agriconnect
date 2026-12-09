@@ -15,7 +15,7 @@ begin
 end;
 $$;
 
-create function pg_temp.wa_publish_menu(phone text,action text)
+create function pg_temp.wa_publish_menu(phone text,action text,field text default null,expected text default null)
 returns jsonb language plpgsql as $$
 declare
  token uuid;
@@ -24,7 +24,8 @@ begin
  select s.token,i into strict token,action_index
  from private.wa_links l join private.v2_wa_state s on s.user_id=l.user_id
  cross join lateral jsonb_array_elements(s.actions) with ordinality actions(a,i)
- where l.phone=wa_publish_menu.phone and a->>'act'=action;
+ where l.phone=wa_publish_menu.phone and a->>'act'=action
+  and (field is null or a->>field=expected);
  return pg_temp.wa_publish_message(phone,'list','ac_menu:'||token||':'||action_index);
 end;
 $$;
@@ -96,3 +97,59 @@ begin
  assert not ((claim->>'path')=any(public.v2_wa_expired_publish_photos())),'Published photo must never be cleaned';
 end
 $$;
+
+savepoint whatsapp_rating_pages;
+
+do $$
+declare
+ buyer constant text:='919000081100';
+ seller private.v2_sellers%rowtype;
+ checkout_key uuid;
+ order_key uuid;
+ first_line uuid;
+ sixth_line uuid;
+ seventh_line uuid;
+ reply jsonb;
+begin
+ select * into strict seller from private.v2_sellers where display_name='Cutover test farm';
+ insert into private.v2_checkouts(customer_id,request_id,cart_revision,address,created_at)
+ values('08110000-0000-4000-8000-000000000003',gen_random_uuid(),1,'Rating page fixture',
+        transaction_timestamp()+interval '2 minutes')
+ returning id into checkout_key;
+ insert into private.v2_orders(checkout_id,seller_id,status,gross_paise,farmer_paise)
+ values(checkout_key,seller.id,'delivered',21000,21000) returning id into order_key;
+ with lots as (
+  insert into private.v2_lots(seller_id,request_id,crop,grade,harvest_date,
+    original_price_paise_per_kg,price_paise_per_kg,total_kg,available_kg,delivered_kg)
+  select seller.id,gen_random_uuid(),'Rating crop '||n,'A',current_date,3000,3000,1,0,1
+  from generate_series(1,7) n returning id,crop
+ )
+ insert into private.v2_order_lines(order_id,lot_id,crop,grade,seller_name,quantity_kg,price_paise,gross_paise)
+ select order_key,lots.id,lots.crop,'A',seller.display_name,1,3000,3000 from lots;
+ select id into strict first_line from private.v2_order_lines where order_id=order_key order by id limit 1;
+ select id into strict sixth_line from private.v2_order_lines where order_id=order_key order by id offset 5 limit 1;
+ select id into strict seventh_line from private.v2_order_lines where order_id=order_key order by id offset 6 limit 1;
+
+ perform pg_temp.wa_publish_message(buyer,'guide','HI');
+ perform pg_temp.wa_publish_menu(buyer,'orders');
+ reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
+ assert jsonb_array_length(reply->'list')=7,'Five ratings, next page and main menu must fit';
+ assert reply->'list'->5->>'title'='Next page';
+
+ -- A rating from the website between taps must not shift the next WhatsApp page.
+ insert into private.v2_reviews(line_id,stars) values(first_line,4);
+ reply:=pg_temp.wa_publish_menu(buyer,'reviewpage');
+ assert jsonb_array_length(reply->'list')=3,'Both remaining items and a back action must fit';
+ reply:=pg_temp.wa_publish_menu(buyer,'reviewchoose','line',sixth_line::text);
+ assert reply->>'body' like 'Rate produce · Rating crop %';
+ reply:=pg_temp.wa_publish_menu(buyer,'rating','stars','5');
+ assert (select stars from private.v2_reviews where line_id=sixth_line)=5;
+ assert (select count(*) from private.v2_reviews where line_id=seventh_line)=0;
+ perform pg_temp.wa_publish_menu(buyer,'reviewchoose','line',seventh_line::text);
+ perform pg_temp.wa_publish_menu(buyer,'rating','stars','3');
+ assert (select stars from private.v2_reviews where line_id=seventh_line)=3;
+end
+$$;
+
+rollback to savepoint whatsapp_rating_pages;
+release savepoint whatsapp_rating_pages;

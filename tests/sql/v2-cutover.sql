@@ -28,6 +28,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261209081254_v2_market_navigation.sql
 \ir ../../supabase/releases/v2/20261209083349_v2_order_support.sql
 \ir ../../supabase/releases/v2/20261209084520_v2_whatsapp_farmer_publishing.sql
+\ir ../../supabase/releases/v2/20261209154513_v2_whatsapp_review_pages.sql
 
 do $$ begin
  assert (select count(*) from private.v2_legacy_archive) = 1, 'Archive snapshot is missing';
