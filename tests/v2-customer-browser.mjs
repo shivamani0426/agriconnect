@@ -11,7 +11,7 @@ const products=[{lot_id:'08200000-0000-4000-8000-000000000011',seller_id:'082000
 const listings=[
  ...products,
  ...Array.from({length:49},(_,i)=>({...products[0],lot_id:'lot-'+String(i).padStart(2,'0'),crop:'Demo lot '+i,has_photo:i===20})),
- {...products[0],lot_id:'zz-rare',seller_name:'Hill Farm',crop:'Dragon fruit'}
+ {...products[0],lot_id:'zz-rare',seller_name:'Hill Farm',crop:'Dragon fruit',declared_grade:'B'}
 ];
 const demoTime='2026-11-28T00:00:00.123456+00:00';
 const oldOrders=Array.from({length:24},(_,i)=>({
@@ -55,7 +55,7 @@ try{
  if(p.endsWith('/rpc/v2_search_catalogue')){
   if(failCatalogueLoad){failCatalogueLoad=false;return send({message:'Network issue'},503)}
   const b=req.postDataJSON();
-  return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&
+  return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&(!b.p_grade||row.declared_grade===b.p_grade)&&
    (row.crop+' '+row.seller_name).toLowerCase().includes(b.p_query.toLowerCase())).slice(0,b.p_limit));
  }
  if(p.endsWith('/rpc/v2_cart'))return send(cart);
@@ -111,11 +111,25 @@ try{
  assert.equal(await photo.getAttribute('src'),host+'/storage/v1'+photoPath+'?token=signed-2');
  const rare=page.getByRole('heading',{name:'Dragon fruit',exact:true});
  assert.equal(await rare.count(),0,'Later listing should require search or pagination');
+ const gradeFilter=page.getByRole('combobox',{name:/^Declared grade/});
+ await gradeFilter.selectOption('B');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await rare.waitFor();
+ assert.equal(await page.getByRole('heading',{name:'Tomatoes',exact:true}).count(),0,'Grade filter includes matching listings beyond the first unfiltered page');
+ await gradeFilter.selectOption('A');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await rare.waitFor({state:'detached'});
+ const lastGradeA=page.getByRole('heading',{name:'Demo lot 48',exact:true});
+ assert.equal(await lastGradeA.count(),0);
+ await page.getByRole('button',{name:'Load more',exact:true}).click();
+ await lastGradeA.waitFor();
+ assert.equal(await rare.count(),0,'The next page must retain the active grade');
+ await page.getByRole('button',{name:'Clear filters'}).click();
  await page.getByLabel('Search produce or farmer').fill('Hill Farm');
  await page.getByRole('button',{name:'Search',exact:true}).click();
  await rare.waitFor();
  assert.equal(await page.getByRole('heading',{name:'Tomatoes',exact:true}).count(),0);
- await page.getByRole('button',{name:'Clear search'}).click();
+ await page.getByRole('button',{name:'Clear filters'}).click();
  await rare.waitFor({state:'detached'});
  await page.getByRole('button',{name:'Load more',exact:true}).click();
  await rare.waitFor();

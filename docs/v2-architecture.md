@@ -17,6 +17,7 @@ stores the request ID and cart revision for the signed-in customer; the
 customer re-enters the demo address after reloading.
 
 Marketplace search covers all published in-stock listings by crop or farmer.
+Customers can combine search with a farmer-declared grade filter across pages.
 Web and WhatsApp order history use the checkout timestamp and order ID together
 as the cursor, including for orders created in the same multi-farmer checkout.
 The WhatsApp menu can open a visible order from any history page.

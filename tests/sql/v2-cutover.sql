@@ -35,6 +35,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261209162214_v2_web_photo_cleanup.sql
 \ir ../../supabase/releases/v2/20261209190324_v2_legacy_account_onboarding.sql
 \ir ../../supabase/releases/v2/20261209191922_v2_order_activity.sql
+\ir ../../supabase/releases/v2/20261209192937_v2_catalogue_grade_filter.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
@@ -117,6 +118,7 @@ do $$ begin
  assert not has_function_privilege('anon', 'public.v2_checkout(uuid,bigint,text)', 'EXECUTE'),
    'Anonymous users must not be able to check out';
  assert not has_function_privilege('anon','public.v2_search_catalogue(text,uuid,integer)','EXECUTE');
+ assert not has_function_privilege('anon','public.v2_search_catalogue(text,uuid,integer,text)','EXECUTE');
  assert not has_function_privilege('anon','public.v2_order_history(timestamptz,uuid,integer)','EXECUTE');
  begin
    update public.fpos set name = 'Unexpected write' where name = 'Cutover test FPO';
@@ -161,6 +163,10 @@ begin
  assert (select count(*) from public.v2_search_catalogue('river farm',null,10)) = 1;
  assert not exists(select 1 from public.v2_search_catalogue('%',null,10)), 'Search should treat % literally';
  assert not exists(select 1 from public.v2_search_catalogue('private',null,10)), 'Unpublished listing leaked';
+ assert (select count(*) from public.v2_search_catalogue('tomatoes',null,10,'B'))=1;
+ assert (select declared_grade from public.v2_search_catalogue('river farm',null,1,'B'))='B';
+ assert not exists(select from public.v2_search_catalogue('river farm',null,10,'A'));
+ assert not exists(select from public.v2_search_catalogue('private',null,10,'B')), 'A grade filter leaked an unpublished listing';
  for lot in select lot_id from public.v2_catalogue(null,10) loop
   select (public.v2_cart()->>'revision')::bigint into cart_revision;
   perform public.v2_cart_set(lot, 1, 3000, cart_revision);
