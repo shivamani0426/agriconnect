@@ -74,7 +74,8 @@ export function CustomerMarket({uid}:{uid:string}){
  const [savedCheckout]=useState(()=>restoreCheckout(storageKey));
  const attempt=useRef<CheckoutAttempt|null>(savedCheckout);
  const [tab,setTab]=useState(savedCheckout?'cart':'market'),[products,setProducts]=useState<Product[]>([]),[cart,setCart]=useState<Cart>({revision:0,lines:[]}),[query,setQuery]=useState(''),[more,setMore]=useState(false),[address,setAddress]=useState('');
- const [rank,setRank]=useState<Rankings>({top_selling:[],top_rated:[]});
+ const [rank,setRank]=useState<Rankings|null>(null);
+ const [catalogueLoaded,setCatalogueLoaded]=useState(false),[cartLoaded,setCartLoaded]=useState(false);
  const [appliedQuery,setAppliedQuery]=useState('');
  const {busy,error,notice,setNotice,act}=useActions(uid);
  async function getListings(search:string,after?:string){
@@ -83,15 +84,24 @@ export function CustomerMarket({uid}:{uid:string}){
   setProducts(current=>after?[...current,...page]:page);
   setMore(rows.length>cataloguePageSize);
   setAppliedQuery(search);
+  setCatalogueLoaded(true);
  }
- async function refresh(){
-  const [,currentCart]=await Promise.all([getListings(appliedQuery),rpc<Cart>('v2_cart')]);
-  setCart(currentCart);
+ async function refreshCart(){
+  setCart(await rpc<Cart>('v2_cart'));
+  setCartLoaded(true);
  }
- useEffect(()=>{void act(refresh)},[]);
+ async function refreshMarket(){
+  const loads=await Promise.allSettled([getListings(appliedQuery),refreshCart()]);
+  if(loads[0].status==='rejected')throw new Error('Could not load the marketplace. Try again.');
+  if(loads[1].status==='rejected')throw new Error('Could not load your cart. Try again.');
+ }
+ async function refreshRankings(){
+  try{setRank(await rpc<Rankings>('v2_rankings'))}catch{throw new Error('Could not load farmer rankings. Try again.')}
+ }
+ useEffect(()=>{void act(savedCheckout?refreshCart:refreshMarket)},[]);
  const total=cart.lines.reduce((n,l)=>n+Math.round(l.quantity_kg*l.quoted_price),0);
  const stale=cart.lines.some(l=>!l.published||Number(l.available_kg)<Number(l.quantity_kg)||l.current_price!==l.quoted_price);
- function setLine(id:string,qty:number,price:number){void act(async()=>{if(attempt.current)throw new Error('Retry the previous checkout before editing your cart.');await rpc('v2_cart_set',{p_lot:id,p_qty:qty,p_price:price,p_revision:cart.revision});setCart(await rpc<Cart>('v2_cart'));setNotice('Cart updated.')})}
+ function setLine(id:string,qty:number,price:number){void act(async()=>{if(attempt.current)throw new Error('Retry the previous checkout before editing your cart.');await rpc('v2_cart_set',{p_lot:id,p_qty:qty,p_price:price,p_revision:cart.revision});await refreshCart();setNotice('Cart updated.')})}
  function clearCheckout(){
   attempt.current=null;
   try{sessionStorage.removeItem(storageKey)}catch{/* Browser storage may be unavailable. */}
@@ -113,7 +123,7 @@ export function CustomerMarket({uid}:{uid:string}){
    if(response.error){
     if(response.error.code==='P0001'){
      clearCheckout();
-     setCart(await rpc<Cart>('v2_cart'));
+     await refreshCart();
      if(response.error.message==='Checkout request conflict'){
       setTab('orders');
       setNotice('This checkout was already recorded. Check your orders.');
@@ -126,32 +136,34 @@ export function CustomerMarket({uid}:{uid:string}){
    setAddress('');
    setTab('orders');
    setNotice('Demo order submitted to your farmers. No money charged.');
-   setCart(await rpc<Cart>('v2_cart'));
+   await refreshCart();
   });
  }
  return <section><h1>Fresh from our farmers</h1><p>Shop directly from independent farmers. Quality grades are farmer-declared.</p>
- <div className="category-tabs">{[['market','Marketplace'],['cart','Cart ('+cart.lines.length+')'],['orders','My orders'],['rankings','Farmer rankings']].map(([k,t])=><button key={k} className={tab===k?'active':'quiet'} disabled={busy} onClick={()=>{setTab(k);if(k==='rankings')void act(async()=>setRank(await rpc<Rankings>('v2_rankings')));if(k==='market')void act(refresh);if(k==='cart')void act(async()=>setCart(await rpc<Cart>('v2_cart'))) }}>{t}</button>)}</div>
+ <div className="category-tabs">{[['market','Marketplace'],['cart',cartLoaded?'Cart ('+cart.lines.length+')':'Cart'],['orders','My orders'],['rankings','Farmer rankings']].map(([k,t])=><button key={k} className={tab===k?'active':'quiet'} disabled={busy} onClick={()=>{setTab(k);if(k==='rankings')void act(refreshRankings);if(k==='market')void act(refreshMarket);if(k==='cart')void act(refreshCart)}}>{t}</button>)}</div>
  {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
- {tab==='market'&&<><form className="inline" role="search" onSubmit={e=>{e.preventDefault();void act(()=>getListings(query.trim()))}}><label>Search produce or farmer<input type="search" value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></label><button disabled={busy}>Search</button>{appliedQuery&&<button type="button" className="quiet" disabled={busy} onClick={()=>{setQuery('');void act(()=>getListings(''))}}>Clear search</button>}</form><div className="cards">{products.map(p=><article key={p.lot_id} className="panel product"><ProductPhoto p={p}/><h3>{p.crop}</h3><p>Farmer: {p.seller_name}</p><p>Declared grade {p.declared_grade}</p><strong>{money(p.price_paise_per_kg)}/kg</strong><p>{p.available_kg} kg available</p><button disabled={busy||Boolean(attempt.current)} onClick={()=>setLine(p.lot_id,Math.min(Number(p.available_kg),Number(cart.lines.find(l=>l.lot_id===p.lot_id)?.quantity_kg??0)+1),p.price_paise_per_kg)}>Add to cart</button></article>)}</div>{!busy&&!error&&!products.length&&<p>{appliedQuery?'No produce matches your search.':'No produce currently available.'}</p>}{more&&<button disabled={busy} onClick={()=>void act(()=>getListings(appliedQuery,products.at(-1)?.lot_id))}>Load more</button>}</>}
- {tab==='cart'&&<section className="panel"><h2>Your shared cart</h2><button className="quiet" disabled={busy} onClick={()=>void act(async()=>setCart(await rpc<Cart>('v2_cart')))}>Refresh cart</button>{cart.lines.map(l=><article className="item" key={l.lot_id}><div><h3>{l.crop}</h3><p>{l.seller_name} · {money(l.current_price)}/kg</p>{(!l.published||l.current_price!==l.quoted_price||l.available_kg<l.quantity_kg)&&<p role="status">Stock or price changed. Update or remove this item.</p>}<form onSubmit={e=>{e.preventDefault();setLine(l.lot_id,Number(new FormData(e.currentTarget).get('qty')),l.current_price)}}><label>Quantity (kg)<input key={l.quantity_kg} name="qty" type="number" min=".001" max={l.available_kg} step=".001" defaultValue={l.quantity_kg} required/></label><button disabled={busy||Boolean(attempt.current)||!l.published}>Update quantity and price</button></form><button className="quiet" disabled={busy||Boolean(attempt.current)} onClick={()=>setLine(l.lot_id,0,l.current_price)}>Remove item</button></div></article>)}
- <h3>Produce subtotal: {money(total)}</h3>{!cart.lines.length&&!attempt.current&&<p>Your cart is empty.</p>}
+ {tab==='market'&&<>{(!catalogueLoaded||!cartLoaded)&&error&&<button className="quiet" disabled={busy} onClick={()=>void act(refreshMarket)}>Retry marketplace</button>}{!catalogueLoaded&&!error&&<p role="status">Loading marketplace…</p>}<form className="inline" role="search" onSubmit={e=>{e.preventDefault();void act(()=>getListings(query.trim()))}}><label>Search produce or farmer<input type="search" value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></label><button disabled={busy}>Search</button>{appliedQuery&&<button type="button" className="quiet" disabled={busy} onClick={()=>{setQuery('');void act(()=>getListings(''))}}>Clear search</button>}</form><div className="cards">{products.map(p=><article key={p.lot_id} className="panel product"><ProductPhoto p={p}/><h3>{p.crop}</h3><p>Farmer: {p.seller_name}</p><p>Declared grade {p.declared_grade}</p><strong>{money(p.price_paise_per_kg)}/kg</strong><p>{p.available_kg} kg available</p><button disabled={busy||!cartLoaded||Boolean(attempt.current)} onClick={()=>setLine(p.lot_id,Math.min(Number(p.available_kg),Number(cart.lines.find(l=>l.lot_id===p.lot_id)?.quantity_kg??0)+1),p.price_paise_per_kg)}>Add to cart</button></article>)}</div>{catalogueLoaded&&!busy&&!error&&!products.length&&<p>{appliedQuery?'No produce matches your search.':'No produce currently available.'}</p>}{more&&<button disabled={busy} onClick={()=>void act(()=>getListings(appliedQuery,products.at(-1)?.lot_id))}>Load more</button>}</>}
+ {tab==='cart'&&<section className="panel"><h2>Your shared cart</h2><button className="quiet" disabled={busy} onClick={()=>void act(refreshCart)}>Refresh cart</button>{!cartLoaded&&!error&&<p role="status">Loading your cart…</p>}{cart.lines.map(l=><article className="item" key={l.lot_id}><div><h3>{l.crop}</h3><p>{l.seller_name} · {money(l.current_price)}/kg</p>{(!l.published||l.current_price!==l.quoted_price||l.available_kg<l.quantity_kg)&&<p role="status">Stock or price changed. Update or remove this item.</p>}<form onSubmit={e=>{e.preventDefault();setLine(l.lot_id,Number(new FormData(e.currentTarget).get('qty')),l.current_price)}}><label>Quantity (kg)<input key={l.quantity_kg} name="qty" type="number" min=".001" max={l.available_kg} step=".001" defaultValue={l.quantity_kg} required/></label><button disabled={busy||Boolean(attempt.current)||!l.published}>Update quantity and price</button></form><button className="quiet" disabled={busy||Boolean(attempt.current)} onClick={()=>setLine(l.lot_id,0,l.current_price)}>Remove item</button></div></article>)}
+ {cartLoaded&&<h3>Produce subtotal: {money(total)}</h3>}{cartLoaded&&!cart.lines.length&&!attempt.current&&<p>Your cart is empty.</p>}
  {(cart.lines.length>0||attempt.current)&&<form onSubmit={checkout}><label>Demo delivery address<input value={address} onChange={e=>setAddress(e.target.value)} minLength={5} maxLength={300} disabled={Boolean(attempt.current?.address)} required/></label>{attempt.current&&!attempt.current.address&&<p>Re-enter the same demo address to check your previous submission.</p>}<p>Separate orders for each farmer. Simulated payment only; no actual fees or delivery charges.</p><label className="checkline"><input type="checkbox" required/>I confirm this demo purchase.</label><button disabled={busy||(!attempt.current&&stale)}>{attempt.current?'Retry same checkout':'Confirm demo order'}</button></form>}</section>}
  {tab==='orders'&&<DirectOrders uid={uid} farmer={false}/>}
- {tab==='rankings'&&<><section className="panel"><h2>Top-selling farmers</h2>{rank.top_selling.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.delivered_orders} delivered orders</p>)}{!rank.top_selling.length&&<p>Rankings appear after confirmed deliveries.</p>}</section><section className="panel"><h2>Top-rated farmers</h2>{rank.top_rated.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.rating}/5 · {r.buyers} verified buyers</p>)}{!rank.top_rated.length&&<p>At least three distinct verified buyers are required.</p>}</section></>}
+ {tab==='rankings'&&(rank?<><section className="panel"><h2>Top-selling farmers</h2>{rank.top_selling.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.delivered_orders} delivered orders</p>)}{!rank.top_selling.length&&<p>Rankings appear after confirmed deliveries.</p>}</section><section className="panel"><h2>Top-rated farmers</h2>{rank.top_rated.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.rating}/5 · {r.buyers} verified buyers</p>)}{!rank.top_rated.length&&<p>At least three distinct verified buyers are required.</p>}</section></>:error?<button className="quiet" disabled={busy} onClick={()=>void act(refreshRankings)}>Retry farmer rankings</button>:<p role="status">Loading farmer rankings…</p>)}
  </section>
 }
 export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  const [orders,setOrders]=useState<Order[]>([]),[earn,setEarn]=useState<{delivered_paise:number;pending_paise:number;cancelled_paise:number}|null>(null);
+ const [ordersLoaded,setOrdersLoaded]=useState(false);
  const [cursors,setCursors]=useState<(OrderCursor|null)[]>([null]),[more,setMore]=useState(false);
  const {busy,error,notice,setNotice,act}=useActions(uid);
  async function showPage(next:(OrderCursor|null)[]){
   const cursor=next.at(-1);
   const rows=await rpc<Order[]>('v2_order_history',{
    p_before:cursor?.created_at??null,p_after_id:cursor?.id??null,p_limit:orderPageSize+1
-  });
+  }).catch(()=>{throw new Error('Could not load your orders. Try again.')});
   setOrders(rows.slice(0,orderPageSize));
   setMore(rows.length>orderPageSize);
   setCursors(next);
+  setOrdersLoaded(true);
  }
  async function refresh(){
   await showPage(cursors);
@@ -177,7 +189,8 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  }
  return <section className="panel"><h2>{farmer?'Customer orders and earnings':'My direct orders'}</h2><button className="quiet" disabled={busy} onClick={()=>void act(refresh)}>Refresh orders</button>
  {earn&&<p>Simulated delivered earnings: {money(earn.delivered_paise)} · Pending: {money(earn.pending_paise)} · Cancelled: {money(earn.cancelled_paise)}</p>}
- {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}{!orders.length&&<p>No orders yet.</p>}
+ {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
+ {!ordersLoaded&&!error&&<p role="status">Loading orders…</p>}{ordersLoaded&&!orders.length&&<p>No orders yet.</p>}
  {orders.map(o=>{const next=({pending:'accepted',accepted:'packed',packed:'dispatched',dispatched:'arrived'} as Record<string,string>)[o.status];const onHold=o.dispute!=null&&o.dispute.status!=='resolved';return <article key={o.id} className="panel"><h3>Order #{o.id.slice(0,8)} · {o.seller_name}</h3><p>{o.status} · {o.payment_status.replaceAll('_',' ')}</p>{o.address&&<p>Delivery: {o.address}</p>}<p>Total: {money(o.gross_paise)}{farmer?' · Farmer share '+money(o.farmer_paise):''}</p>{o.dispute&&<p role={onHold?'status':undefined}>Order issue {o.dispute.status==='open'?'awaiting farmer response':o.dispute.status==='responded'?'awaiting customer decision':'resolved'}: {orderIssueLabels[o.dispute.category]}.</p>}{o.dispute&&<p>{o.dispute.details}</p>}{o.dispute?.resolution&&<p>Farmer response: {o.dispute.resolution}</p>}{(o.lines??[]).map(l=><div key={l.id}><p>{l.crop} · {l.quantity_kg} kg · {money(l.gross_paise)}</p>{l.stars!==null?<p>Verified buyer rating: {l.stars}/5</p>:!farmer&&!onHold&&o.status==='delivered'&&<form onSubmit={e=>{e.preventDefault();const stars=Number(new FormData(e.currentTarget).get('stars'));void act(async()=>{await rpc('v2_review',{p_line:l.id,p_stars:stars});await refresh()})}}><label>Rate after using the produce<select name="stars" required defaultValue=""><option value="" disabled>Choose rating</option>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</select></label><button disabled={busy}>Submit verified review</button></form>}</div>)}
  {farmer&&next&&<button disabled={busy} onClick={()=>transition(o.id,next)}>{({accepted:'Accept order',packed:'Mark packed',dispatched:'Dispatch',arrived:'Mark arrived'} as Record<string,string>)[next]}</button>}{!farmer&&!onHold&&o.status==='arrived'&&<button disabled={busy} onClick={()=>{if(confirm('Confirm you have received the produce?'))transition(o.id,'delivered')}}>Confirm receipt</button>}{(farmer?['pending','accepted','packed']:['pending','accepted']).includes(o.status)&&<button className="quiet" disabled={busy} onClick={()=>{if(confirm('Cancel this order and restore its stock?'))transition(o.id,'cancelled')}}>Cancel order</button>}{!farmer&&!o.dispute&&['dispatched','arrived','delivered'].includes(o.status)&&<details>
   <summary>Report an order issue</summary>

@@ -10,6 +10,7 @@ const session={access_token:token,refresh_token:'mock-refresh',token_type:'beare
 let browser,seller=null,lots=[],attempts=[],uploads=[],photoDrafts=[],legacyCalls=[];
 let expireNextPhotoDraft=false;
 let accountRole='manager';
+let failWorkspaceLoad=true,failOrdersLoad=true;
 const orderIssue={category:'not_received',details:'The test delivery did not arrive.',status:'open',resolution:null};
 const order={id:'08410000-0000-4000-8000-000000000001',created_at:'2026-11-29T00:00:00Z',status:'arrived',seller_name:'Local Test Farm',address:'Demo address',gross_paise:3000,farmer_paise:3000,platform_paise:0,payment_status:'simulated_paid',lines:[],dispute:orderIssue};
 try{
@@ -30,7 +31,10 @@ try{
    accountRole='farmer';
    return send(accountRole);
   }
-  if(p.endsWith('/rpc/v2_order_history'))return send([order]);
+  if(p.endsWith('/rpc/v2_order_history')){
+   if(failOrdersLoad){failOrdersLoad=false;return send({message:'Network issue'},503)}
+   return send([order]);
+  }
   if(p.endsWith('/rpc/v2_earnings'))return send({delivered_paise:0,pending_paise:3000,cancelled_paise:0});
   if(p.endsWith('/rpc/v2_respond_order_dispute')){
    assert.deepEqual(req.postDataJSON(),{p_order:order.id,p_response:'I can arrange another delivery.'});
@@ -39,7 +43,10 @@ try{
    return send(null);
   }
   if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
-  if(p.endsWith('/rpc/v2_my_seller'))return send(seller?[seller]:[]);
+  if(p.endsWith('/rpc/v2_my_seller')){
+   if(failWorkspaceLoad){failWorkspaceLoad=false;return send({message:'Network issue'},503)}
+   return send(seller?[seller]:[]);
+  }
   if(p.endsWith('/rpc/v2_my_inventory'))return send(lots);
   if(p.endsWith('/rpc/v2_register_seller')){seller={id:sid,display_name:req.postDataJSON().p_name};return send(sid)}
   if(p.endsWith('/rpc/v2_begin_web_photo')){
@@ -76,6 +83,9 @@ try{
  await page.getByLabel('I understand this is a one-time choice.').check();
  await page.getByRole('button',{name:'Open dashboard',exact:true}).click();
  await page.getByRole('heading',{name:'My farm',exact:true}).waitFor();
+ await page.getByText('Could not load your farm workspace. Try again.',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Create seller profile'}).count(),0);
+ await page.getByRole('button',{name:'Retry farm workspace'}).click();
  await page.getByLabel('Farmer name shown to customers').fill('Local Test Farm');
  await page.getByRole('button',{name:'Create seller profile'}).click();
  await page.getByRole('heading',{name:'Publish a harvest'}).waitFor();
@@ -129,6 +139,9 @@ try{
  await page.getByText('Listing updated.',{exact:true}).waitFor();
  assert.equal(lots[0].price_paise_per_kg,3200);assert.equal(lots[0].published,false);
  await page.getByRole('button',{name:'Customer orders',exact:true}).click();
+ await page.getByText('Could not load your orders. Try again.',{exact:true}).waitFor();
+ assert.equal(await page.getByText('No orders yet.',{exact:true}).count(),0);
+ await page.getByRole('button',{name:'Refresh orders'}).click();
  await page.getByText(orderIssue.details,{exact:true}).waitFor();
  await page.getByLabel('Response to customer').fill('I can arrange another delivery.');
  await page.getByRole('button',{name:'Send proposed resolution'}).click();

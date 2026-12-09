@@ -51,7 +51,7 @@ async function validatePhoto(file:File){
  }
 }
 export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string}){
- const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loadState,setLoadState]=useState<'loading'|'ready'|'failed'>('loading'),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [section,setSection]=useState<'publish'|'inventory'|'orders'>('publish');
  const mounted=useRef(false),lock=useRef(false);
  const draft=useRef<{signature:string;request:string;path:string|null;uploaded:boolean;file:File|null}|null>(null);
@@ -61,9 +61,15 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  const recovered=savedPublication?.sellerId===seller?.id?savedPublication:null;
  async function refresh(){
   const [s,l]=await Promise.all([result(client().rpc('v2_my_seller')),result(client().rpc('v2_my_inventory'))]);
-  if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[])}
+  if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[]);setLoadState('ready')}
  }
- useEffect(()=>{mounted.current=true;refresh().catch(()=>{if(mounted.current)setError('Unable to load your independent farmer workspace. Check the 2.0 test database configuration.')}).finally(()=>{if(mounted.current)setLoading(false)});return()=>{mounted.current=false}},[]);
+ async function loadWorkspace(){
+  try{await refresh()}catch{
+   if(mounted.current)setLoadState('failed');
+   throw new Error('Could not load your farm workspace. Try again.');
+  }
+ }
+ useEffect(()=>{mounted.current=true;void act(loadWorkspace);return()=>{mounted.current=false}},[]);
  async function assertSession(){const {data,error}=await client().auth.getSession();if(!mounted.current||error||data.session?.user.id!==uid)throw new Error('Account changed. Sign in again.');}
  function clearPublication(){
   draft.current=null;
@@ -152,7 +158,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  return <section className="v2-farmer">
  <div className="sectionhead"><div><span className="eyebrow">YOUR FARM · YOUR BUSINESS</span><h1>My farm</h1><p>Set your price. Publish your harvest. Sell directly to customers.</p></div></div>
  {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
- {loading?<p>Loading farm workspace…</p>:<><section className="panel"><h2>Public farmer identity</h2><form onSubmit={register}><label>Farmer name shown to customers<input name="name" key={seller?.id??'new'} defaultValue={seller?.display_name??displayName} required maxLength={100}/></label><p>Only your public seller name and produce information are displayed in the catalogue.</p><button disabled={busy}>{seller?'Save seller name':'Create seller profile'}</button></form></section>
+ {loadState==='loading'&&!error?<p role="status">Loading farm workspace…</p>:loadState!=='ready'?<button className="quiet" disabled={busy} onClick={()=>void act(loadWorkspace)}>Retry farm workspace</button>:<><section className="panel"><h2>Public farmer identity</h2><form onSubmit={register}><label>Farmer name shown to customers<input name="name" key={seller?.id??'new'} defaultValue={seller?.display_name??displayName} required maxLength={100}/></label><p>Only your public seller name and produce information are displayed in the catalogue.</p><button disabled={busy}>{seller?'Save seller name':'Create seller profile'}</button></form></section>
  {seller&&<><div className="stats"><div><small>Listings</small><b>{lots.length}</b></div><div><small>Available kg</small><b>{lots.reduce((n,l)=>n+Number(l.available_kg),0).toLocaleString('en-IN',{maximumFractionDigits:3})}</b></div><div><small>Published</small><b>{lots.filter(l=>l.published&&l.available_kg>0).length}</b></div></div>
  <div className="category-tabs"><button className={section==='publish'?'active':'quiet'} onClick={()=>setSection('publish')} disabled={busy}>Publish produce</button><button className={section==='inventory'?'active':'quiet'} onClick={()=>setSection('inventory')} disabled={busy}>My inventory</button><button className={section==='orders'?'active':'quiet'} onClick={()=>setSection('orders')} disabled={busy}>Customer orders</button><button className="quiet" disabled={busy} onClick={()=>void act(refresh)}>Refresh</button></div>
  <section hidden={section!=='publish'} className="panel"><h2>Publish a harvest</h2>

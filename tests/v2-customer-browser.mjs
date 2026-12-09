@@ -22,6 +22,7 @@ const oldOrders=Array.from({length:24},(_,i)=>({
 let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
 const photoPath='/object/sign/v2-produce-photos/farm/photo.png';
 let photoLookups=0,photoSigns=0;
+let failCatalogueLoad=true;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
@@ -50,6 +51,7 @@ try{
   return route.fulfill({status:200,contentType:'image/png',body:png});
  }
  if(p.endsWith('/rpc/v2_search_catalogue')){
+  if(failCatalogueLoad){failCatalogueLoad=false;return send({message:'Network issue'},503)}
   const b=req.postDataJSON();
   return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&
    (row.crop+' '+row.seller_name).toLowerCase().includes(b.p_query.toLowerCase())).slice(0,b.p_limit));
@@ -89,6 +91,9 @@ try{
  unexpected.push(p);return send([]);
  });
  await page.goto(origin);await page.getByRole('heading',{name:'Fresh from our farmers',exact:true}).waitFor();
+ await page.getByText('Could not load the marketplace. Try again.',{exact:true}).waitFor();
+ assert.equal(await page.getByText('No produce currently available.',{exact:true}).count(),0);
+ await page.getByRole('button',{name:'Retry marketplace'}).click();
  await page.getByRole('heading',{name:'Tomatoes',exact:true}).waitFor();
  for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width)}
  await page.setViewportSize({width:390,height:844});
