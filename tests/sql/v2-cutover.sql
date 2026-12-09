@@ -31,6 +31,37 @@ end $$;
 \ir ../../supabase/releases/v2/20261209154921_v2_whatsapp_review_pages.sql
 \ir ../../supabase/releases/v2/20261209155647_v2_whatsapp_market_language.sql
 \ir ../../supabase/releases/v2/20261209160430_v2_whatsapp_custom_quantity.sql
+\ir ../../supabase/releases/v2/20261209161237_v2_retire_operator_access.sql
+
+savepoint archived_operator_access;
+
+do $$ begin
+ assert not exists(
+  select from unnest(array['anon','authenticated','service_role']) role_name
+  cross join unnest(array[
+   'public.v2_is_operator()', 'private.v2_is_operator()',
+   'public.v2_report_listing(uuid,text)', 'private.v2_report_listing(uuid,text)',
+   'public.v2_operator_overview()', 'private.v2_operator_overview()',
+   'public.v2_operator_decide(uuid,boolean,text)', 'private.v2_operator_decide(uuid,boolean,text)',
+   'public.v2_operator_release(uuid,text)', 'private.v2_operator_release(uuid,text)'
+  ]) routine
+  where has_function_privilege(role_name,routine,'EXECUTE')
+ ), 'The retired operator and listing-report endpoints must be inaccessible to application roles';
+end $$;
+
+insert into private.v2_operators(user_id) values ('08110000-0000-4000-8000-000000000001');
+select set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+do $$ begin
+ begin
+  perform public.v2_operator_overview();
+  raise exception 'A historical operator still has application access';
+ exception when insufficient_privilege then null;
+ end;
+end $$;
+reset role;
+rollback to savepoint archived_operator_access;
+release savepoint archived_operator_access;
 
 do $$ begin
  assert (select count(*) from private.v2_legacy_archive) = 1, 'Archive snapshot is missing';
