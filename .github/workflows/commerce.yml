@@ -40,8 +40,20 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/whatsapp-guide.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/whatsapp-operations.sql
 
-      - name: Rehearse the recorded 2.0 release migrations
-        run: psql -v ON_ERROR_STOP=1 -f tests/sql/v2-cutover.sql
+      - name: Rehearse the 2.0 release, backup and restore
+        shell: bash
+        run: |
+          createdb --template="$PGDATABASE" agricitest_backup_source
+          psql -X -d agricitest_backup_source -v ON_ERROR_STOP=1 -v restore_rehearsal=on -f tests/sql/v2-cutover.sql
+          backup="$(mktemp)"
+          trap 'rm -f -- "$backup"' EXIT
+          pg_dump --format=custom --file="$backup" agricitest_backup_source
+          createdb --template=template0 agricitest_restored
+          pg_restore --single-transaction --exit-on-error --dbname=agricitest_restored "$backup"
+          psql -X -qAt -d agricitest_backup_source -v ON_ERROR_STOP=1 -f tests/sql/v2-restore-fingerprint.sql > "$RUNNER_TEMP/backup-source.txt"
+          psql -X -qAt -d agricitest_restored -v ON_ERROR_STOP=1 -f tests/sql/v2-restore-fingerprint.sql > "$RUNNER_TEMP/backup-restored.txt"
+          diff -u "$RUNNER_TEMP/backup-source.txt" "$RUNNER_TEMP/backup-restored.txt"
+          psql -X -d agricitest_restored -v ON_ERROR_STOP=1 -f tests/sql/v2-restore-verify.sql
 
       - name: Verify signed ONDC lifecycle on disposable shared commerce database
         env:
