@@ -35,7 +35,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261209162214_v2_web_photo_cleanup.sql
 \ir ../../supabase/releases/v2/20261209190324_v2_legacy_account_onboarding.sql
 \ir ../../supabase/releases/v2/20261209191922_v2_order_activity.sql
-\ir ../../supabase/releases/v2/20261209192937_v2_catalogue_grade_filter.sql
+\ir ../../supabase/releases/v2/20261209193345_v2_catalogue_grade_filter.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
