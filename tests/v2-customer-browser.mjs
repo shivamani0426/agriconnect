@@ -33,7 +33,6 @@ try{
  if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
  if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
  if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
- if(p.endsWith('/rpc/v2_is_operator'))return send(false);
  if(p.endsWith('/rpc/v2_search_catalogue')){
   const b=req.postDataJSON();
   return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&
@@ -46,7 +45,7 @@ try{
   checkoutCalls.push(b);
   if(checkoutCalls.length>1){assert.deepEqual(b,checkoutCalls[0]);return send('checkout-test');}
   assert.equal(cart.lines.length,2);assert.equal(b.p_revision,cart.revision);assert.equal(b.p_address,'Demo test address');
-  orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),created_at:demoTime,status:'pending',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));
+  orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),created_at:demoTime,order_support_available:true,status:i===0?'pending':'arrived',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));
   cart={revision:cart.revision+1,lines:[]};
   return route.abort('failed');
  }
@@ -60,6 +59,17 @@ try{
    (o.created_at===b.p_before&&o.id>b.p_after_id)).slice(0,b.p_limit));
  }
  if(p.endsWith('/rpc/v2_transition')){const b=req.postDataJSON();assert.equal(b.p_next,'cancelled');const o=orders.find(x=>x.id===b.p_order);assert.ok(o);o.status='cancelled';o.payment_status='simulated_refunded';return send(null)}
+ if(p.endsWith('/rpc/v2_open_order_dispute')){
+  const b=req.postDataJSON();
+  assert.deepEqual(b,{p_order:'order-2',p_category:'not_received',p_details:'The produce did not arrive.'});
+  orders[1].dispute={category:b.p_category,details:b.p_details,status:'open',resolution:null};
+  return send(null);
+ }
+ if(p.endsWith('/rpc/v2_decide_order_response')){
+  assert.deepEqual(req.postDataJSON(),{p_order:'order-2',p_accept:true,p_response:'I can arrange another delivery.'});
+  orders[1].dispute.status='resolved';
+  return send(null);
+ }
  unexpected.push(p);return send([]);
  });
  await page.goto(origin);await page.getByRole('heading',{name:'Fresh from our farmers',exact:true}).waitFor();
@@ -104,6 +114,19 @@ try{
  await page.getByRole('button',{name:'Cancel order',exact:true}).first().click();
  await page.getByText('cancelled · simulated refunded',{exact:true}).waitFor();
  assert.equal(orders.filter(o=>o.status==='cancelled').length,1);
+ const arrivedOrder=page.locator('article').filter({has:page.getByRole('heading',{name:/Order #order-2/})});
+ await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).waitFor();
+ await arrivedOrder.getByText('Report an order issue',{exact:true}).click();
+ await arrivedOrder.getByLabel('Issue',{exact:true}).selectOption('not_received');
+ await arrivedOrder.getByLabel('What happened?').fill('The produce did not arrive.');
+ await arrivedOrder.getByRole('button',{name:'Send order issue'}).click();
+ await arrivedOrder.getByText('Order issue awaiting farmer response: Order not received.').waitFor();
+ assert.equal(await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).count(),0);
+ orders[1].dispute={...orders[1].dispute,status:'responded',resolution:'I can arrange another delivery.'};
+ await page.getByRole('button',{name:'Refresh orders'}).click();
+ await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
+ await arrivedOrder.getByText('Order issue resolved: Order not received.').waitFor();
+ await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).waitFor();
  await page.setViewportSize({width:390,height:500});
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await page.waitForFunction(()=>window.scrollY>0);
