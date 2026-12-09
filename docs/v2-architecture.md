@@ -23,6 +23,8 @@ The WhatsApp menu can open a visible order from any history page.
 Customers can page through all unrated items in a delivered order from WhatsApp.
 WhatsApp order statuses, farmer earnings labels and recovery prompts follow the
 selected English, Kannada, Telugu or Hindi language.
+Customers can choose a suggested weight or type a custom weight in kilograms.
+The same cart revision, stock, and price checks apply to both choices.
 
 An approved linked farmer can publish through WhatsApp after creating their
 seller profile on the web. The farmer chooses **Publish produce**, sends
