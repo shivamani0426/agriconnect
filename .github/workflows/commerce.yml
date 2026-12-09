@@ -40,6 +40,9 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/whatsapp-guide.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/whatsapp-operations.sql
 
+      - name: Rehearse the recorded 2.0 release migrations
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/v2-cutover.sql
+
       - name: Verify signed ONDC lifecycle on disposable shared commerce database
         env:
           ONDC_DISPOSABLE_CI: '1'
