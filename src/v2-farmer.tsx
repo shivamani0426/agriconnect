@@ -5,6 +5,24 @@ type Lot={lot_id:string;crop:string;grade:string;harvest_date:string;price_paise
 type Seller={id:string;display_name:string};
 const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(paise/100);
 const day=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const photoExtensions:Record<string,string>={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+async function validatePhoto(file:File){
+ const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
+ const matchesType=file.type==='image/jpeg'?[255,216,255].every((value,i)=>bytes[i]===value):
+  file.type==='image/png'?[137,80,78,71,13,10,26,10].every((value,i)=>bytes[i]===value):
+  String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
+ if(!matchesType)throw new Error('This file does not match its image type. Choose another photo.');
+ const url=URL.createObjectURL(file);
+ try{
+  const image=new Image();
+  image.src=url;
+  await image.decode();
+ }catch{
+  throw new Error('This photo could not be opened. Choose another image.');
+ }finally{
+  URL.revokeObjectURL(url);
+ }
+}
 export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string}){
  const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [section,setSection]=useState<'publish'|'inventory'|'orders'>('publish');
@@ -32,15 +50,18 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   const crop=String(fd.get('crop')).trim(),grade=String(fd.get('grade')),date=String(fd.get('date')),price=Math.round(Number(fd.get('price'))*100),qty=Number(fd.get('quantity'));
   if(!crop||!Number.isSafeInteger(price)||price<1||price>2147483647||!Number.isFinite(qty)||qty<.001||qty>10000||Math.abs(qty*1000-Math.round(qty*1000))>1e-6||date>day()){setError('Enter valid produce, quantity, price and harvest date.');return}
   const file=photo;
-  if(file&&(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5242880||!file.size)){setError('Choose a JPG, PNG or WebP image up to 5 MB.');return}
+  if(file&&(!Object.hasOwn(photoExtensions,file.type)||file.size>5242880||!file.size)){setError('Choose a JPG, PNG or WebP image up to 5 MB.');return}
   const signature=JSON.stringify([seller.id,crop,grade,date,price,qty]);
   if(draft.current&&(draft.current.signature!==signature||draft.current.file!==file)){setError('Resolve your previous publication attempt before changing details. Retry with the original details.');return}
-  if(!draft.current){
-   const request=crypto.randomUUID();const ext=file?({'image/jpeg':'jpg','image/png':'png','image/webp':'webp'} as Record<string,string>)[file.type]:null;
-   draft.current={signature,request,path:ext?seller.id+'/'+request+'.'+ext:null,uploaded:false,file};
-  }
-  const attempt=draft.current;
   void act(async()=>{
+   if(!draft.current){
+    if(file)await validatePhoto(file);
+    await assertSession();
+    const request=crypto.randomUUID();
+    const ext=file?photoExtensions[file.type]:null;
+    draft.current={signature,request,path:ext?seller.id+'/'+request+'.'+ext:null,uploaded:false,file};
+   }
+   const attempt=draft.current;
    if(file&&attempt.path&&!attempt.uploaded){
     const bucket=client().storage.from('v2-produce-photos');
     const {error:uploadError}=await bucket.upload(attempt.path,file,{contentType:file.type,upsert:false});
