@@ -23,10 +23,11 @@ let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
 const photoPath='/object/sign/v2-produce-photos/farm/photo.png';
 let photoLookups=0,photoSigns=0;
 let failCatalogueLoad=true;
+let failOrderHistory=false;
 let orderHistoryReads=0;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
- browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
  await page.clock.install();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const png=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]),'base64');
@@ -71,6 +72,7 @@ try{
  }
  if(p.endsWith('/rpc/v2_order_history')){
   orderHistoryReads++;
+  if(failOrderHistory)return send({message:'Network issue'},503);
   const b=req.postDataJSON();
   if(b.p_before){
    assert.equal(b.p_before,oldOrders[22].created_at);
@@ -164,6 +166,11 @@ try{
  await page.getByRole('button',{name:'Cancel order',exact:true}).first().click();
  const cancelledOrder=page.locator('article').filter({has:page.getByRole('heading',{name:/Order #order-1/})});
  await cancelledOrder.getByText('Demo refund recorded',{exact:true}).waitFor();
+ for(const timestamp of await cancelledOrder.locator('time').all()){
+  assert.equal(await timestamp.getAttribute('datetime'),demoTime);
+  assert.match(await timestamp.innerText(),/28 Nov 2026, 5:30\s*am IST/i);
+ }
+ assert.equal(await cancelledOrder.locator('time').count(),2);
  assert.equal(await cancelledOrder.getByRole('list',{name:'Order timeline'}).getByText('Dispatched',{exact:true}).count(),0);
  assert.equal(orders.filter(o=>o.status==='cancelled').length,1);
  const arrivedOrder=page.locator('article').filter({has:page.getByRole('heading',{name:/Order #order-2/})});
@@ -184,6 +191,13 @@ try{
  await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
  await arrivedOrder.getByText('Order issue resolved: Order not received.').waitFor();
  await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).waitFor();
+ failOrderHistory=true;
+ await page.clock.fastForward(31_000);
+ const refreshWarning=page.getByText('Could not check for updates. Use Refresh orders to try again.');
+ await refreshWarning.waitFor();
+ failOrderHistory=false;
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await refreshWarning.waitFor({state:'detached'});
  await page.evaluate(()=>Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true}));
  const readsWhileHidden=orderHistoryReads;
  await page.clock.fastForward(31_000);

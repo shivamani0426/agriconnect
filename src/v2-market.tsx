@@ -24,7 +24,7 @@ const orderStages:OrderStage[]=[
  {status:'delivered',label:'Receipt confirmed',farmerPrompt:'The customer confirmed receipt.',customerPrompt:'You confirmed receipt.'}
 ];
 const paymentStatusLabels:Record<string,string>={simulated_paid:'Demo payment recorded',simulated_refunded:'Demo refund recorded'};
-const orderTime=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short'});
+const orderTime=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
 
 function orderNextStep(stage:OrderStage,farmer:boolean,issue?:OrderIssue|null){
  if(issue?.status==='open')return farmer?'Respond to the reported issue below.':'Waiting for the farmer to respond to your issue.';
@@ -47,7 +47,7 @@ function OrderActivity({order,current}:{order:Order;current:number}){
    return <li key={step.status} data-stage={i<active?'complete':i===active?'current':'upcoming'} aria-current={i===active?'step':undefined}>
     <span className="order-activity-marker" aria-hidden="true">{i<active?'✓':''}</span>
     <div><span className="order-activity-label">{step.label}</span>
-     {time&&<time dateTime={time}>{orderTime.format(new Date(time))}</time>}
+     {time&&<time dateTime={time}>{orderTime.format(new Date(time))} IST</time>}
     </div>
    </li>;
   })}
@@ -248,10 +248,12 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
   }
   const timer=window.setInterval(checkForUpdates,orderRefreshInterval);
   document.addEventListener('visibilitychange',checkForUpdates);
+  window.addEventListener('online',checkForUpdates);
   return ()=>{
    controller.abort();
    window.clearInterval(timer);
    document.removeEventListener('visibilitychange',checkForUpdates);
+   window.removeEventListener('online',checkForUpdates);
   };
  },[uid,farmer,busy,ordersLoaded,showingNewest]);
  function transition(id:string,next:string){void act(async()=>{await rpc('v2_transition',{p_order:id,p_next:next});await refresh();setNotice('Order updated.')})}
@@ -285,7 +287,7 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
   return <article key={o.id} className="panel direct-order-card">
   <div className="order-tracking-header">
    <div><h3>Order #{o.id.slice(0,8)} · {o.seller_name}</h3>
-    <p>Last update <time dateTime={updatedAt}>{orderTime.format(new Date(updatedAt))}</time></p>
+    <p>Last update <time dateTime={updatedAt}>{orderTime.format(new Date(updatedAt))} IST</time></p>
    </div>
    <strong className="tag" data-order-status={o.status}>{stage?.label??(o.status==='cancelled'?'Cancelled':'Status unavailable')}</strong>
   </div>
