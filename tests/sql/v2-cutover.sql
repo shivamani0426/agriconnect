@@ -36,6 +36,8 @@ end $$;
 \ir ../../supabase/releases/v2/20261209190324_v2_legacy_account_onboarding.sql
 \ir ../../supabase/releases/v2/20261209191922_v2_order_activity.sql
 \ir ../../supabase/releases/v2/20261209193345_v2_catalogue_grade_filter.sql
+\ir ../../supabase/releases/v2/20261212162517_v2_whatsapp_order_identities.sql
+\ir ../../supabase/releases/v2/20261212162935_v2_order_empty_lines.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
@@ -354,6 +356,23 @@ begin
    where a->>'act'='orders';
   mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
   assert public.v2_wa_prepare(mid,phone,'list','ac_menu:'||state.token||':'||choice);
+  if page=0 then
+   select o.reply into strict reply from private.wa_relay_outbox o where message_hash=mid;
+   assert (select count(distinct entry->>'title') from jsonb_array_elements(reply->'list')
+           with ordinality items(entry,n) where n<=5)=5,'Same-farm orders should have distinct visible references';
+   assert char_length(reply->>'body')<=1024;
+   select * into strict state from private.v2_wa_state where user_id=buyer;
+   mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
+   assert public.v2_wa_prepare(mid,phone,'list','ac_menu:'||state.token||':1');
+   assert (select o.reply->>'body' like '%#'||left(state.actions->0->>'order',8)||'%' from private.wa_relay_outbox o where message_hash=mid),
+    'A historical order with an empty item list must still open';
+   mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
+   assert public.v2_wa_prepare(mid,phone,'guide','HI');
+   select * into strict state from private.v2_wa_state where user_id=buyer;
+   select i into strict choice from jsonb_array_elements(state.actions) with ordinality rows(a,i) where a->>'act'='orders';
+   mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
+   assert public.v2_wa_prepare(mid,phone,'list','ac_menu:'||state.token||':'||choice);
+  end if;
  end loop;
  select * into strict state from private.v2_wa_state where user_id=buyer;
  assert jsonb_array_length(state.actions)=3,'Last WhatsApp page should have both old orders and Home';
@@ -365,6 +384,8 @@ begin
  assert public.v2_wa_prepare(mid,phone,'list','ac_menu:'||state.token||':'||order_index);
  select o.reply into strict reply from private.wa_relay_outbox o where message_hash=mid;
  assert reply->>'body' like '%Tomatoes%', 'A paged order beyond the latest 100 must open';
+ assert reply->>'body' like '%#'||left(old_order::text,8)||'%';
+ assert reply->>'body' like '%Latest update% IST%';
 end $$;
 
 -- Repeated purchases by one buyer must not outweigh other verified buyers.
