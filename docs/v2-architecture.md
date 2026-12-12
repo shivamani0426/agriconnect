@@ -57,6 +57,43 @@ call the archived operator or listing-report functions.
 Former FPO managers can use their existing sign-in to choose Farmer or Customer
 once. Their archived FPO records retain their original read permissions.
 
+## Release acceptance
+
+The hosted site is the restricted demonstration release. Record the Render
+commit and the latest applied 2.0 migration together when verifying it. A
+database-only release can be newer than the Render commit.
+
+| Check | Evidence |
+| --- | --- |
+| Farmer and Customer dashboards, sign-in entry points, mobile layout, and installation | Live browser smoke plus dashboard browser suites. Chromium installability and offline fallback were exercised on the hosted build. |
+| Publication, private photo access, checkout, order support, ratings, and inventory restoration | Disposable database checks and dashboard browser suites. A hosted database rehearsal verified checkout across two farms, all six recorded order milestones, issue resolution, and cancellation. It rolled back all test records. |
+| Recovery and concurrency | The Commerce workflow restores a populated test database and races web and WhatsApp checkout against the restored stock. Hosted photo bytes and provider settings require separate backup and recovery procedures. |
+| WhatsApp menu and order handling | The relay workflow verifies transport and order logic in fixtures. The hosted handler prepared the updated order menu and details in a rolled-back transaction. Earlier handset delivery is confirmed. The scenarios below still need a handset run for the updated release. |
+
+### WhatsApp handset acceptance
+
+Use approved test numbers and the same Farmer or Customer roles as the
+website. Use synthetic crop names and a demo delivery address.
+
+1. Send `HI` and verify that the role-specific menu arrives. Change the
+   language, reopen **My orders**, and check that an empty history explicitly
+   says there are no orders.
+2. From a linked Farmer account with a seller profile, choose **Publish
+   produce**. Send a JPG or PNG with the crop details in the caption. Check
+   the preview, confirm once, and verify that the website shows one listing
+   with the right photo, price, and stock.
+3. From a linked Customer account, open that listing and check the photo
+   preview. Type a fractional weight such as `1.5` from the quantity screen.
+   Compare the chat cart with the website cart before confirming a demo order.
+4. Verify that the farmer receives an order with the same reference on web and
+   WhatsApp. Advance it through arrival, then confirm receipt as the customer.
+   Compare the latest WhatsApp milestone time with the website timeline and
+   verify the customer can rate the delivered produce.
+
+Record the release, date, role, scenario, and result. Keep phone numbers and
+linking codes out of the record. Receipt of the greeting alone verifies the
+connection and menu delivery.
+
 ## Product direction
 AgriConnect has two dashboards, one for independent farmers and one for customers. Each farmer manages orders and handles issues for their own sales directly. Farmers share a searchable marketplace with stock tracked separately for each listing. Each lot carries a stable seller ID, displayed farmer name, declared grade, price, quantity, harvest date and optional produce photo. Seller authorization uses server-controlled account identity.
 
