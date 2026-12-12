@@ -36,7 +36,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261209190324_v2_legacy_account_onboarding.sql
 \ir ../../supabase/releases/v2/20261209191922_v2_order_activity.sql
 \ir ../../supabase/releases/v2/20261209193345_v2_catalogue_grade_filter.sql
-\ir ../../supabase/releases/v2/20261209193740_v2_whatsapp_order_identities.sql
+\ir ../../supabase/releases/v2/20261212162517_v2_whatsapp_order_identities.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
