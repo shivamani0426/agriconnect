@@ -60,6 +60,26 @@ test('relay sends stored reply only once per acquired job and records latency',a
  assert.equal(calls.find(a=>a[0]==='wa_relay_finish')[1].p_state,'accepted');
  assert.equal(calls.find(a=>a[0]==='wa_relay_finish')[1].p_provider,'wamid.out');
 });
+test('crop details render a private photo inside the WhatsApp message',async()=>{
+ const imageLink='https://storage.example.invalid/sign/crop.jpg?token=test';
+ let job={id:'a'.repeat(64),attempt:1,reply:{...button,body:'Tomatoes · 5 kg available',photo_lot:uuid}};
+ const relay=createRelay({
+  env:key=>key==='WA_DIRECT_MARKET_ENABLED'?'true':env(key),
+  rpc:async name=>name==='wa_relay_take'?job:null,
+  resolvePhoto:async(recipient,lot)=>{
+   assert.equal(recipient,phone);
+   assert.equal(lot,uuid);
+   return imageLink;
+  },
+  fetcher:async(_url,opts)=>{
+   const message=JSON.parse(opts.body);
+   assert.deepEqual(message.interactive.header,{type:'image',image:{link:imageLink}});
+   assert.equal(message.interactive.body.text,job.reply.body);
+   return Response.json({messages:[{id:'wamid.crop'}]});
+  }
+ });
+ assert.equal(await relay.process(phone,job.id),true);
+});
 test('worker refuses disabled or non-allowlisted recipients; token checks are read-only',async()=>{
  let n=0;const relay=createRelay({env:k=>k==='WA_RELAY_V2_ENABLED'?'false':env(k),rpc:async()=>n++,fetcher:async()=>n++});
  assert.equal(await relay.process(phone),false);assert.equal((await relay.drain()).enabled,false);assert.equal(n,0);

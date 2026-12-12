@@ -19,6 +19,7 @@ try{
  browser=await chromium.launch({headless:true});
  const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
  await page.clock.setFixedTime(new Date('2026-12-12T18:37:00Z'));
+ const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(s=>localStorage.setItem('sb-v2-test-auth-token',JSON.stringify(s)),session);
  await page.route(host+'/**',async route=>{
@@ -68,6 +69,11 @@ try{
    uploads.push(path);
    return send({Key:'v2-produce-photos/'+path});
   }
+  if(p.startsWith('/storage/v1/object/sign/v2-produce-photos/')){
+   assert.equal(p,'/storage/v1/object/sign/v2-produce-photos/'+uploads[0]);
+   if(req.method()==='POST')return send({signedURL:p.slice('/storage/v1'.length)+'?token=farmer-photo'});
+   return route.fulfill({status:200,contentType:'image/png',body:Buffer.from(png,'base64')});
+  }
   if(p.endsWith('/rpc/v2_publish_lot')){
    const b=req.postDataJSON();attempts.push(b);
    if(!lots.length)lots=[{lot_id:lid,crop:b.p_crop,grade:b.p_grade,harvest_date:b.p_date,price_paise_per_kg:b.p_price,total_kg:b.p_quantity,available_kg:b.p_quantity,reserved_kg:0,delivered_kg:0,published:true,photo_path:b.p_photo}];
@@ -110,7 +116,6 @@ try{
  assert.deepEqual(uploads,[]);
  assert.deepEqual(attempts,[]);
  assert.deepEqual(photoDrafts,[]);
- const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
  await photoInput.setInputFiles({...file,buffer:Buffer.from(png,'base64')});
  expireNextPhotoDraft=true;
  await page.getByRole('button',{name:'Publish directly'}).click();
@@ -138,11 +143,15 @@ try{
  assert.equal(attempts[0].p_photo,uploads[0]);
  assert.equal(attempts[1].p_photo,uploads[0]);
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'My inventory',exact:true})}).last();
+ const inventoryPhoto=inventory.getByRole('img',{name:'Tomatoes produce photo'});
+ await inventoryPhoto.scrollIntoViewIfNeeded();
+ await page.waitForFunction(()=>document.querySelector('img[alt="Tomatoes produce photo"]')?.naturalWidth>0);
  await inventory.getByLabel('Price (₹/kg)').fill('32');
  await inventory.getByLabel('Visible in marketplace').uncheck();
  await inventory.getByRole('button',{name:'Save listing'}).click();
  await page.getByText('Listing updated.',{exact:true}).waitFor();
  assert.equal(lots[0].price_paise_per_kg,3200);assert.equal(lots[0].published,false);
+ assert.equal(await inventoryPhoto.isVisible(),true);
  await page.getByRole('button',{name:'Customer orders',exact:true}).click();
  await page.getByText('Could not load your orders. Try again.',{exact:true}).waitFor();
  assert.equal(await page.getByText('No orders yet.',{exact:true}).count(),0);

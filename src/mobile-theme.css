@@ -46,3 +46,21 @@ form{gap:14px}form label{font-size:14px;font-weight:700}input,select,.commerce t
 .roles-main{min-height:calc(100svh - 116px);padding:0;max-width:none}.portal-roles{max-width:760px;margin:0 auto;padding:38px 20px 48px}.portal-roles h2:focus,.login-main h2:focus{outline:none}.portal-roles .role-row{min-height:100px}.portal-roles>p{max-width:520px}.roles-main+.footer{margin-top:auto}.app-surface[inert]{pointer-events:none}
 @media(min-width:800px){.scroll-cue{justify-content:flex-start}.feature-chapter{min-height:420px;padding:60px 8vw;grid-template-columns:1fr 1fr;justify-items:center;text-align:left;align-items:center;align-content:center}.feature-chapter:nth-child(even) .chapter-object{order:2}.chapter-copy p{margin:0}.chapter-object{width:240px;height:220px}.chapter-emblem{width:160px;height:160px;border-radius:45px}.chapter-emblem .ui-icon{width:80px;height:80px}.portal-roles{padding:65px 24px}}
 @media(prefers-reduced-motion:reduce){.reveal-pending{opacity:1;transform:none}.portal-layer{display:none}.scroll-cue span:after{animation:none}}
+.inventory-listing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.inventory-listing .crop-photo {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  background: var(--cream);
+}
+@media (min-width: 640px) {
+  .inventory-listing {
+    grid-template-columns: minmax(120px, 220px) minmax(0, 1fr);
+    gap: 20px;
+  }
+}
