@@ -34,7 +34,9 @@ do $$
 declare
  farmer constant text:='919000081102';
  buyer constant text:='919000081100';
- caption text:='Turnips | 2.5 | 35.50 | B | '||current_date;
+ india_today constant date:=(now() at time zone 'Asia/Kolkata')::date;
+ original_timezone constant text:=current_setting('TimeZone');
+ caption text:='Turnips | 2.5 | 35.50 | B | '||india_today;
  photo_id constant text:=repeat('1',64);
  abandoned_id constant text:=repeat('2',64);
  draft jsonb;
@@ -43,20 +45,23 @@ declare
  confirm_id text;
  successes integer;
 begin
+ perform set_config('TimeZone',case when (now() at time zone 'Etc/GMT+12')::date<>india_today
+  then 'Etc/GMT+12' else 'Pacific/Kiritimati' end,true);
+ assert current_date<>india_today;
  assert not has_function_privilege('authenticated','public.v2_wa_claim_publish_photo(text,text,text,text)','EXECUTE');
  assert has_function_privilege('service_role','public.v2_wa_claim_publish_photo(text,text,text,text)','EXECUTE');
  assert not has_table_privilege('authenticated','private.v2_wa_publish_photos','SELECT');
  assert private.v2_wa_produce_details('Parsnip | 1 | 2 | A | 2026-02-30') is null;
- assert private.v2_wa_produce_details('Parsnip | 1 | 2 | A | '||(current_date+1)) is null;
- assert private.v2_wa_produce_details('Parsnip | 1 | 21474836.48 | A | '||current_date) is null;
+ assert private.v2_wa_produce_details('Parsnip | 1 | 2 | A | '||(india_today+1)) is null;
+ assert private.v2_wa_produce_details('Parsnip | 1 | 21474836.48 | A | '||india_today) is null;
 
  perform pg_temp.wa_publish_message(buyer,'guide','HI');
  assert public.v2_wa_claim_publish_photo(photo_id,buyer,'png',caption)->>'state'='unavailable';
  assert not exists(select 1 from private.v2_lots where crop='Turnips');
 
  perform pg_temp.wa_publish_message(farmer,'guide','HI');
- assert pg_temp.wa_publish_menu(farmer,'publish_start')->>'body' like 'Send crop%';
- draft:=pg_temp.wa_publish_message(farmer,'guide','Bok choy | 1 | 25 | A | '||current_date);
+ assert pg_temp.wa_publish_menu(farmer,'publish_start')->>'body' like ('Send crop%'||india_today||'%');
+ draft:=pg_temp.wa_publish_message(farmer,'guide','Bok choy | 1 | 25 | A | '||india_today);
  confirm_id:=draft->'buttons'->0->>'id';
  assert confirm_id is not null and not exists(select 1 from private.v2_lots where crop='Bok choy');
  perform pg_temp.wa_publish_message(farmer,'guide',confirm_id);
@@ -64,7 +69,7 @@ begin
  assert not exists(select 1 from private.v2_lots where crop='Bok choy'),'Stale or typed confirmation published stock';
 
  perform pg_temp.wa_publish_message(farmer,'guide','publish');
- draft:=pg_temp.wa_publish_message(farmer,'guide','Bok choy | 1 | 25 | A | '||current_date);
+ draft:=pg_temp.wa_publish_message(farmer,'guide','Bok choy | 1 | 25 | A | '||india_today);
  confirm_id:=draft->'buttons'->0->>'id';
  assert pg_temp.wa_publish_message(farmer,'button',confirm_id)->>'body' like 'Produce published%';
  perform pg_temp.wa_publish_message(farmer,'button',confirm_id);
@@ -84,7 +89,7 @@ begin
  assert draft->>'body' like '%Photo attached.%';
  assert pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id')->>'body' like 'Produce published%';
  assert (select count(*)=1 from private.v2_lots where crop='Turnips' and total_kg=2.5
-  and price_paise_per_kg=3550 and photo_path=claim->>'path');
+  and price_paise_per_kg=3550 and photo_path=claim->>'path' and harvest_date=india_today);
  assert not exists(select 1 from private.v2_wa_publish_photos where message_hash=photo_id);
 
  perform pg_temp.wa_publish_message(farmer,'guide','publish');
@@ -95,6 +100,7 @@ begin
  update private.v2_wa_publish_photos set expires_at=now()-interval '1 minute' where message_hash=abandoned_id;
  assert (abandoned->>'path')=any(public.v2_wa_expired_publish_photos());
  assert not ((claim->>'path')=any(public.v2_wa_expired_publish_photos())),'Published photo must never be cleaned';
+ perform set_config('TimeZone',original_timezone,true);
 end
 $$;
 

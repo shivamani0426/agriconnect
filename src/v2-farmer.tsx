@@ -15,7 +15,11 @@ type Publication={
 type SavedPublication={sellerId:string;details:Publication};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(paise/100);
-const day=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const harvestCalendar=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
+function day(){
+ const parts=Object.fromEntries(harvestCalendar.formatToParts().map(part=>[part.type,part.value]));
+ return [parts.year,parts.month,parts.day].join('-');
+}
 const photoExtensions:Record<string,string>={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
 function restorePublication(storageKey:string):SavedPublication|null{
  try{

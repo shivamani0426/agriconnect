@@ -17,7 +17,8 @@ order.events=[{status:'arrived',created_at:'2026-11-29T02:30:00Z'}];
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});
- const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
+ await page.clock.setFixedTime(new Date('2026-12-12T18:37:00Z'));
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(s=>localStorage.setItem('sb-v2-test-auth-token',JSON.stringify(s)),session);
  await page.route(host+'/**',async route=>{
@@ -90,6 +91,9 @@ try{
  await page.getByLabel('Farmer name shown to customers').fill('Local Test Farm');
  await page.getByRole('button',{name:'Create seller profile'}).click();
  await page.getByRole('heading',{name:'Publish a harvest'}).waitFor();
+ const harvestDate=page.getByLabel('Harvest date');
+ assert.equal(await harvestDate.inputValue(),'2026-12-13');
+ assert.equal(await harvestDate.getAttribute('max'),'2026-12-13');
  for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width)}
  await page.getByLabel('Crop name').fill('Tomatoes');
  await page.getByLabel('Quantity (kg)').fill('10');
