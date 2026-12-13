@@ -69,6 +69,10 @@ begin
  perform public.v2_respond_order_dispute(order_key,'I can deliver a replacement this evening.');
  reply:=pg_temp.wa_publish_message(buyer,'button',confirm_id);
  assert reply->>'body' like '%I can deliver a replacement this evening.%';
+ assert (reply->>'body') like '%Latest update · '||(
+  select to_char(created_at at time zone 'Asia/Kolkata','DD-MM-YYYY HH24:MI')
+  from private.v2_order_dispute_events where order_id=order_key order by id desc limit 1
+ )||' IST%';
  assert (select status='responded' from private.v2_order_disputes where order_id=order_key);
  reply:=pg_temp.wa_publish_menu(buyer,'issue_decide','accept','true');
  reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');

@@ -10,4 +10,5 @@ export type OrderIssue={
  status:'open'|'responded'|'resolved';
  details:string;
  resolution:string|null;
+ last_activity_at?:string;
 };

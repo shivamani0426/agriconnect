@@ -394,7 +394,7 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
   return <article key={o.id} className="panel direct-order-card">
   <div className="order-tracking-header">
    <div><h3>Order #{o.id.slice(0,8)} · {o.seller_name}</h3>
-    <p>Last update <time dateTime={updatedAt}>{orderTime.format(new Date(updatedAt))} IST</time></p>
+    <p>Latest delivery milestone <time dateTime={updatedAt}>{orderTime.format(new Date(updatedAt))} IST</time></p>
    </div>
    <strong className="tag" data-order-status={o.status}>{stage?.label??(o.status==='cancelled'?'Cancelled':'Status unavailable')}</strong>
   </div>
@@ -404,6 +404,7 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
     {onHold&&o.status==='arrived'&&<p>Receipt confirmation is paused while this issue is open.</p>}
     {onHold&&o.status==='delivered'&&<p>Ratings are paused while this issue is open.</p>}
   {o.dispute&&<p role={onHold?'status':undefined}>Order issue {o.dispute.status==='open'?'awaiting farmer response':o.dispute.status==='responded'?'awaiting customer decision':'resolved'}: {orderIssueLabels[o.dispute.category]}.</p>}
+  {o.dispute?.last_activity_at&&<p>Issue updated <time dateTime={o.dispute.last_activity_at}>{orderTime.format(new Date(o.dispute.last_activity_at))} IST</time></p>}
   {o.dispute&&<p>{o.dispute.details}</p>}
   {o.dispute?.resolution&&<p>Farmer response: {o.dispute.resolution}</p>}
   {(o.lines??[]).map(l=><div key={l.id}><p>{l.crop} · {l.quantity_kg} kg · {money(l.gross_paise)}</p>{l.stars!==null?<p>Verified buyer rating: {l.stars}/5</p>:!farmer&&!onHold&&o.status==='delivered'&&<form onSubmit={e=>{e.preventDefault();const stars=Number(new FormData(e.currentTarget).get('stars'));void act(async()=>{await rpc('v2_review',{p_line:l.id,p_stars:stars});await refresh()})}}><label>Rate after using the produce<select name="stars" required defaultValue=""><option value="" disabled>Choose rating</option>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</select></label><button disabled={busy}>Submit verified review</button></form>}</div>)}
