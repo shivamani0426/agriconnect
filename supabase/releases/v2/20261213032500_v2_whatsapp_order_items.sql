@@ -155,7 +155,7 @@ begin
  if act='transition' then perform private.v2_transition((a->>'order')::uuid,a->>'next');act:='orders';end if;
  if act='rating' then
   perform private.v2_review((a->>'line')::uuid,(a->>'stars')::int);
-  act:=case when a ? 'order' then 'order' else 'orders' end;
+  act:=case when a->>'review_after' is not null then 'reviewpage' when a ? 'order' then 'order' else 'orders' end;
  end if;
  if act='orders' then
   c:=private.v2_order_history((a->>'before')::timestamptz,(a->>'after')::uuid,6,null);
@@ -225,10 +225,13 @@ begin
     where value->>'id'=a->>'line' and value->>'stars' is null;
     if found then
      for n in 1..5 loop
-      opts:=opts||jsonb_build_array(jsonb_build_object('label',n||' ★','act','rating','line',line->'id','order',oid,'stars',n));
+       opts:=opts||jsonb_build_array(jsonb_build_object('label',n||' ★','act','rating','line',line->'id','order',oid,'stars',n,
+        'review_after',a->'review_after'));
      end loop;
      return private.v2_wa_reply(u,l,private.v2_wa_phrase(l,'review')||' · '||left(line->>'crop',100),
-      opts||jsonb_build_array(private.v2_wa_action(l,'back','order',jsonb_build_object('order',oid))));
+      opts||jsonb_build_array(private.v2_wa_action(l,'back',
+       case when a->>'review_after' is null then 'order' else 'reviewpage' end,
+       jsonb_build_object('order',oid,'review_after',a->'review_after'))));
     end if;
    end if;
    review_after:=(a->>'review_after')::uuid;
@@ -246,7 +249,7 @@ begin
     end if;
     last_review_line:=(line->>'id')::uuid;
     opts:=opts||jsonb_build_array(jsonb_build_object('label',left(private.v2_wa_phrase(l,'review'),12)||' '||left(line->>'crop',10),
-     'act','reviewchoose','order',oid,'line',last_review_line));
+     'act','reviewchoose','order',oid,'line',last_review_line,'review_after',review_after));
     n:=n+1;
    end loop;
    if review_after is not null then
