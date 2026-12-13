@@ -82,6 +82,7 @@ begin
  loop
   perform private.v2_cart_set(item_id,1,3000,(private.v2_cart()->>'revision')::bigint);
  end loop;
+ perform pg_temp.wa_publish_message(buyer,'guide','HI');
  page_one:=pg_temp.wa_publish_menu(buyer,'cart');
  select row->>'id' into strict menu_id from jsonb_array_elements(page_one->'list') row
  where row->>'title'='Next page';
