@@ -5,7 +5,7 @@ declare
  buyer constant text:='919000081100';
  buyer_id constant uuid:='08110000-0000-4000-8000-000000000003';
  other_id constant uuid:='08110000-0000-4000-8000-000000000005';
- address constant text:='Receipt fixture delivery address';
+ fixture_address constant text:='Receipt fixture delivery address';
  actor uuid;
  farm uuid;
  lot uuid;
@@ -34,13 +34,13 @@ begin
  perform pg_temp.wa_publish_message(buyer,'guide','HI');
  perform pg_temp.wa_publish_menu(buyer,'cart');
  perform pg_temp.wa_publish_menu(buyer,'address');
- reply:=pg_temp.wa_publish_message(buyer,'guide',address);
+ reply:=pg_temp.wa_publish_message(buyer,'guide',fixture_address);
  confirm_id:=reply->'buttons'->0->>'id';
  reply:=pg_temp.wa_publish_message(buyer,'button',confirm_id);
  assert (reply->>'body') like 'Demo order placed%Demo total · ₹225.00%No money was charged.%';
- assert strpos(reply->>'body',address)=0;
+ assert strpos(reply->>'body',fixture_address)=0;
  assert jsonb_array_length(reply->'list')=6;
- select c.id into strict checkout_id from private.v2_checkouts c where c.customer_id=buyer_id and c.address=address;
+ select c.id into strict checkout_id from private.v2_checkouts c where c.customer_id=buyer_id and c.address=fixture_address;
  assert (select count(*)=5 and sum(gross_paise)=22500 from private.v2_orders o where o.checkout_id=checkout_id);
  select o.id,'#'||left(o.id::text,8) into strict order_id,receipt_ref
  from private.v2_orders o where o.checkout_id=checkout_id order by o.id offset 4 limit 1;
@@ -51,7 +51,7 @@ begin
  reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_id::text);
  assert (reply->>'body') like '%'||receipt_ref||'%';
  perform pg_temp.wa_publish_message(buyer,'button',confirm_id);
- assert (select count(*)=1 from private.v2_checkouts c where c.customer_id=buyer_id and c.address=address);
+ assert (select count(*)=1 from private.v2_checkouts c where c.customer_id=buyer_id and c.address=fixture_address);
 
  perform set_config('request.jwt.claim.sub',other_id::text,true);
  begin
