@@ -93,7 +93,12 @@ try{
   return send(null);
  }
  if(p.endsWith('/rpc/v2_decide_order_response')){
-  assert.deepEqual(req.postDataJSON(),{p_order:'order-2',p_accept:true,p_response:'I can arrange another delivery.'});
+  const decision=req.postDataJSON();
+  assert.equal(decision.p_order,'order-2');
+  assert.equal(decision.p_accept,true);
+  if(decision.p_response!==orders[1].dispute.resolution)return send({
+   code:'P0001',message:'The farmer’s response has changed. Refresh this order.'
+  },400);
   orders[1].dispute.status='resolved';
   return send(null);
  }
@@ -345,6 +350,11 @@ try{
  orders[1].dispute={...orders[1].dispute,status:'responded',resolution:'I can arrange another delivery.'};
  await page.clock.fastForward(31_000);
  await arrivedOrder.getByText('Review the farmer’s response and choose how to continue.',{exact:true}).waitFor();
+ orders[1].dispute.resolution='I can send a replacement this evening.';
+ await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
+ await page.getByRole('alert').filter({hasText:'The response changed'}).waitFor({timeout:5000});
+ await arrivedOrder.getByText('Farmer response: I can send a replacement this evening.').waitFor();
+ assert.equal(orders[1].dispute.status,'responded');
  await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
  await arrivedOrder.getByText('Order issue resolved: Order not received.').waitFor();
  await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).waitFor();

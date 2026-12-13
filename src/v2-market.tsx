@@ -365,7 +365,17 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  }
  function decideResponse(order:Order,accept:boolean){
   void act(async()=>{
-   await rpc('v2_decide_order_response',{p_order:order.id,p_accept:accept,p_response:order.dispute?.resolution});
+   const {error}=await client().rpc('v2_decide_order_response',{
+    p_order:order.id,p_accept:accept,p_response:order.dispute?.resolution
+   });
+   if(error){
+    if(error.code==='P0001'&&error.message==='The farmer’s response has changed. Refresh this order.'){
+     try{await showPage(cursors)}
+     catch{throw new Error('The response changed. Use Refresh orders to review it again.')}
+     throw new Error('The response changed. Review the latest order issue below.');
+    }
+    throw new Error(error.message);
+   }
    await refresh();
    setNotice(accept?'Order issue resolved.':'Issue returned to the farmer.');
   });

@@ -61,12 +61,22 @@ begin
  perform pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
  perform pg_temp.wa_publish_menu(buyer,'issue');
  reply:=pg_temp.wa_publish_menu(buyer,'issue_decide','accept','true');
+ confirm_id:=reply->'buttons'->0->>'id';
+ -- The customer reopens the issue on web, then the farmer submits a new proposal.
+ perform set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000003',true);
+ perform public.v2_decide_order_response(order_key,false,'I can bring the missing items this afternoon.');
+ perform set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000002',true);
+ perform public.v2_respond_order_dispute(order_key,'I can deliver a replacement this evening.');
+ reply:=pg_temp.wa_publish_message(buyer,'button',confirm_id);
+ assert reply->>'body' like '%I can deliver a replacement this evening.%';
+ assert (select status='responded' from private.v2_order_disputes where order_id=order_key);
+ reply:=pg_temp.wa_publish_menu(buyer,'issue_decide','accept','true');
  reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
  assert reply->>'body' like '%Issue resolved%';
  reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
  assert reply->'list' @> '[{"title":"Confirm receipt"}]'::jsonb;
  assert (select status='resolved' from private.v2_order_disputes where order_id=order_key);
- assert (select array_agg(event order by id)=array['opened','responded','reopened','responded','accepted']
+ assert (select array_agg(event order by id)=array['opened','responded','reopened','responded','reopened','responded','accepted']
   from private.v2_order_dispute_events where order_id=order_key);
  assert (select status='arrived' from private.v2_orders where id=order_key);
 end
