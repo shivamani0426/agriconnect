@@ -21,7 +21,7 @@ const oldOrders=Array.from({length:24},(_,i)=>({
 }));
 let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
 const photoPath='/object/sign/v2-produce-photos/farm/photo.png';
-let photoLookups=0,photoSigns=0;
+let photoLookups=0,photoSigns=0,photoLookupFailures=2;
 let failCatalogueLoad=true;
 let failOrderHistory=false;
 let orderHistoryReads=0;
@@ -44,6 +44,7 @@ try{
  if(p.endsWith('/rpc/v2_photo_path')){
   assert.deepEqual(req.postDataJSON(),{p_id:'lot-20'});
   photoLookups++;
+  if(photoLookupFailures>0){photoLookupFailures--;return send({message:'Network issue'},503)}
   return send('farm/photo.png');
  }
  if(p==='/storage/v1'+photoPath){
@@ -108,6 +109,12 @@ try{
  await photoListing.waitFor();
  assert.equal(photoLookups,0);
  await photoListing.scrollIntoViewIfNeeded();
+ const photoCard=photoListing.locator('..');
+ await photoCard.getByText('Photo unavailable · illustration').waitFor();
+ const reconnectPhoto=page.waitForResponse(response=>response.url().endsWith('/rpc/v2_photo_path')&&response.status()===503,{timeout:5000});
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await reconnectPhoto;
+ await photoCard.getByRole('button',{name:'Retry photo'}).click({timeout:5000});
  const photo=page.getByRole('img',{name:'Demo lot 20 from Farm A'});
  await photo.waitFor();
  await page.waitForFunction(()=>document.querySelector('img[alt="Demo lot 20 from Farm A"]')?.naturalWidth>0);
