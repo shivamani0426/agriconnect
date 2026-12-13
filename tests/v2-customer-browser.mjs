@@ -396,15 +396,21 @@ try{
  await page.evaluate(()=>{delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'))});
  await arrivedOrder.getByText('You confirmed receipt.',{exact:true}).waitFor();
  const linking=page.getByRole('heading',{name:'WhatsApp account'}).locator('..');
+ // A ticket can render before its status request finishes and the poll is installed.
+ const waitForLinkPolling=()=>page.waitForFunction(()=>[...document.querySelectorAll('button')].some(
+  button=>button.textContent==='Refresh linking status'&&!button.disabled
+ ));
  await linking.getByLabel('WhatsApp phone number (with country code)').fill('919000000001');
  await linking.getByRole('checkbox').check();
  await linking.getByRole('button',{name:'Generate linking code'}).click();
  await linking.getByText('LINK '+linkingCodes[0],{exact:true}).waitFor();
+ await waitForLinkPolling();
  waStatus={...waStatus,expires_at:new Date(Date.parse(waStatus.expires_at)+30_000).toISOString()};
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
  await linking.getByText('LINK '+linkingCodes[0],{exact:true}).waitFor({state:'detached',timeout:5000});
  await linking.getByRole('button',{name:'Generate linking code'}).click();
  await linking.getByText('LINK '+linkingCodes[1],{exact:true}).waitFor();
+ await waitForLinkPolling();
  waStatus={status:'linked',last4:'0001'};
  await page.clock.fastForward(6_000);
  await linking.getByText('Linked · number ending 0001',{exact:true}).waitFor({timeout:5000});
