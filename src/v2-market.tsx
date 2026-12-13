@@ -96,6 +96,27 @@ export function CustomerMarket({uid}:{uid:string}){
  const [grade,setGrade]=useState('');
  const [appliedFilters,setAppliedFilters]=useState(emptyCatalogueFilters);
  const [cartSync,setCartSync]=useState<'updated'|'delayed'|null>(null);
+ const [quantityEdits,setQuantityEdits]=useState<Map<string,number>>(new Map());
+ const unsaved=cart.lines.some(line=>quantityEdits.get(line.lot_id)===line.quantity_kg);
+ function trackQuantity(line:Line,value:number){
+  setQuantityEdits(previous=>{
+   const edits=new Map(previous);
+   if(value===Number(line.quantity_kg))edits.delete(line.lot_id);
+   else edits.set(line.lot_id,line.quantity_kg);
+   return edits;
+  });
+ }
+ // Each input remounts when its own saved quantity changes. Keep edits on other lines.
+ useEffect(()=>{
+  setQuantityEdits(previous=>{
+   if(!previous.size)return previous;
+   const remaining=new Map<string,number>();
+   if(tab==='cart')for(const line of cart.lines){
+    if(previous.get(line.lot_id)===line.quantity_kg)remaining.set(line.lot_id,line.quantity_kg);
+   }
+   return remaining.size===previous.size?previous:remaining;
+  });
+ },[cart.lines,tab]);
  const cartPanel=useRef<HTMLElement>(null);
  const {busy,error,notice,setNotice,act,actionLock}=useActions(uid);
  async function getListings(filters:CatalogueFilters,after?:string){
@@ -181,6 +202,7 @@ export function CustomerMarket({uid}:{uid:string}){
    const submittedAddress=attempt.current?.address??address.trim();
    if(submittedAddress.length<5||submittedAddress.length>300)throw new Error('Enter a demo delivery address between 5 and 300 characters.');
    if(!attempt.current){
+    if(unsaved)throw new Error('Update your quantities before checkout.');
     if(stale||!cart.lines.length)throw new Error('Refresh your cart first.');
     const intent={key:crypto.randomUUID(),revision:cart.revision};
     attempt.current={...intent,address:submittedAddress};
@@ -212,9 +234,10 @@ export function CustomerMarket({uid}:{uid:string}){
  <div className="category-tabs">{[['market','Marketplace'],['cart',cartLoaded?'Cart ('+cart.lines.length+')':'Cart'],['orders','My orders'],['rankings','Farmer rankings']].map(([k,t])=><button key={k} className={tab===k?'active':'quiet'} disabled={busy} onClick={()=>{setTab(k);if(k==='rankings')void act(refreshRankings);if(k==='market')void act(refreshMarket);if(k==='cart')void act(refreshCart)}}>{t}</button>)}</div>
  {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
  {tab==='market'&&<>{(!catalogueLoaded||!cartLoaded)&&error&&<button className="quiet" disabled={busy} onClick={()=>void act(refreshMarket)}>Retry marketplace</button>}{!catalogueLoaded&&!error&&<p role="status">Loading marketplace…</p>}<form className="inline" role="search" onSubmit={e=>{e.preventDefault();void act(()=>getListings({query:query.trim(),grade}))}}><label>Search produce or farmer<input type="search" value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></label><label>Declared grade<select value={grade} onChange={e=>setGrade(e.target.value)}><option value="">All grades</option><option value="A">Grade A</option><option value="B">Grade B</option><option value="C">Grade C</option></select></label><button disabled={busy}>Search</button>{(appliedFilters.query||appliedFilters.grade)&&<button type="button" className="quiet" disabled={busy} onClick={()=>{setQuery('');setGrade('');void act(()=>getListings(emptyCatalogueFilters))}}>Clear filters</button>}</form><div className="cards">{products.map(p=>{const next=nextQuantity(p,cart.lines);return <article key={p.lot_id} className="panel product"><ProducePhoto lotId={p.lot_id} crop={p.crop} alt={p.crop+' from '+p.seller_name} hasPhoto={p.has_photo}/><h3>{p.crop}</h3><p>Farmer: {p.seller_name}</p><p>Declared grade {p.declared_grade}</p><strong>{money(p.price_paise_per_kg)}/kg</strong><p>{p.available_kg} kg available</p><button disabled={busy||!cartLoaded||Boolean(attempt.current)||next===null} onClick={()=>next!==null&&setLine(p.lot_id,next,p.price_paise_per_kg)}>{next===null?"Stock limit reached":"Add to cart"}</button></article>})}</div>{catalogueLoaded&&!busy&&!error&&!products.length&&<p>{(appliedFilters.query||appliedFilters.grade)?'No produce matches your filters.':'No produce currently available.'}</p>}{more&&<button disabled={busy} onClick={()=>void act(()=>getListings(appliedFilters,products.at(-1)?.lot_id))}>Load more</button>}</>}
- {tab==='cart'&&<section className="panel" ref={cartPanel}><h2>Your shared cart</h2><button className="quiet" disabled={busy} onClick={()=>void act(refreshCart)}>Refresh cart</button>{cartSync&&<p role="status">{cartSync==='updated'?'Cart updated from another session.':'Could not sync your cart. Use Refresh cart to try again.'}</p>}{!cartLoaded&&!error&&<p role="status">Loading your cart…</p>}{cart.lines.map(l=><article className="item" key={l.lot_id}><div><h3>{l.crop}</h3><p>{l.seller_name} · {money(l.current_price)}/kg</p>{(!l.published||l.current_price!==l.quoted_price||l.available_kg<l.quantity_kg)&&<p role="status">Stock or price changed. Update or remove this item.</p>}<form onSubmit={e=>{e.preventDefault();setLine(l.lot_id,Number(new FormData(e.currentTarget).get('qty')),l.current_price)}}><label>Quantity (kg)<input key={l.quantity_kg} name="qty" type="number" min=".001" max={l.available_kg} step=".001" defaultValue={l.quantity_kg} required/></label><button disabled={busy||Boolean(attempt.current)||!l.published}>Update quantity and price</button></form><button className="quiet" disabled={busy||Boolean(attempt.current)} onClick={()=>setLine(l.lot_id,0,l.current_price)}>Remove item</button></div></article>)}
+ {tab==='cart'&&<section className="panel" ref={cartPanel}><h2>Your shared cart</h2><button className="quiet" disabled={busy} onClick={()=>void act(refreshCart)}>Refresh cart</button>{cartSync&&<p role="status">{cartSync==='updated'?'Cart updated from another session.':'Could not sync your cart. Use Refresh cart to try again.'}</p>}{!cartLoaded&&!error&&<p role="status">Loading your cart…</p>}{cart.lines.map(l=><article className="item" key={l.lot_id}><div><h3>{l.crop}</h3><p>{l.seller_name} · {money(l.current_price)}/kg</p>{(!l.published||l.current_price!==l.quoted_price||l.available_kg<l.quantity_kg)&&<p role="status">Stock or price changed. Update or remove this item.</p>}<form onSubmit={e=>{e.preventDefault();setLine(l.lot_id,Number(new FormData(e.currentTarget).get('qty')),l.current_price)}}><label>Quantity (kg)<input key={l.quantity_kg} name="qty" disabled={busy||Boolean(attempt.current)||!l.published} onChange={e=>trackQuantity(l,e.currentTarget.valueAsNumber)} type="number" min=".001" max={l.available_kg} step=".001" defaultValue={l.quantity_kg} required/></label><button disabled={busy||Boolean(attempt.current)||!l.published}>Update quantity and price</button></form><button className="quiet" disabled={busy||Boolean(attempt.current)} onClick={()=>setLine(l.lot_id,0,l.current_price)}>Remove item</button></div></article>)}
+ {unsaved&&<p role="status">Update each edited quantity before checkout. The subtotal shows saved quantities.</p>}
  {cartLoaded&&<h3>Produce subtotal: {money(total)}</h3>}{cartLoaded&&!cart.lines.length&&!attempt.current&&<p>Your cart is empty.</p>}
- {(cart.lines.length>0||attempt.current)&&<form onSubmit={checkout}><label>Demo delivery address<input value={address} onChange={e=>setAddress(e.target.value)} minLength={5} maxLength={300} disabled={Boolean(attempt.current?.address)} required/></label>{attempt.current&&!attempt.current.address&&<p>Re-enter the same demo address to check your previous submission.</p>}<p>Separate orders for each farmer. Simulated payment only; no actual fees or delivery charges.</p><label className="checkline"><input type="checkbox" required/>I confirm this demo purchase.</label><button disabled={busy||(!attempt.current&&stale)}>{attempt.current?'Retry same checkout':'Confirm demo order'}</button></form>}</section>}
+ {(cart.lines.length>0||attempt.current)&&<form onSubmit={checkout}><label>Demo delivery address<input value={address} onChange={e=>setAddress(e.target.value)} minLength={5} maxLength={300} disabled={Boolean(attempt.current?.address)} required/></label>{attempt.current&&!attempt.current.address&&<p>Re-enter the same demo address to check your previous submission.</p>}<p>Separate orders for each farmer. Simulated payment only; no actual fees or delivery charges.</p><label className="checkline"><input key={cart.revision} type="checkbox" required/>I confirm this demo purchase.</label><button disabled={busy||(!attempt.current&&(stale||unsaved))}>{attempt.current?'Retry same checkout':'Confirm demo order'}</button></form>}</section>}
  {tab==='orders'&&<DirectOrders uid={uid} farmer={false}/>}
  {tab==='rankings'&&(rank?<><section className="panel"><h2>Top-selling farmers</h2>{rank.top_selling.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.delivered_orders} delivered orders</p>)}{!rank.top_selling.length&&<p>Rankings appear after confirmed deliveries.</p>}</section><section className="panel"><h2>Top-rated farmers</h2>{rank.top_rated.map((r,i)=><p key={r.seller_id}>{i+1}. {r.display_name} — {r.rating}/5 · {r.buyers} verified buyers</p>)}{!rank.top_rated.length&&<p>At least three distinct verified buyers are required.</p>}</section></>:error?<button className="quiet" disabled={busy} onClick={()=>void act(refreshRankings)}>Retry farmer rankings</button>:<p role="status">Loading farmer rankings…</p>)}
  </section>
