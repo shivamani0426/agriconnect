@@ -26,6 +26,8 @@ test('crop photo backup and restore verify bytes and preserve existing objects',
   const stored = new Map([[first, photo], [second, photo]]);
   let publicBucket = false;
   let writes = 0;
+  let interruptedRead = false;
+  let droppedUploadResponse = false;
   const errors = [];
   const server = createServer(async (request, response) => {
     try {
@@ -47,10 +49,20 @@ test('crop photo backup and restore verify bytes and preserve existing objects',
         for await (const chunk of request) chunks.push(chunk);
         stored.set(path, Buffer.concat(chunks));
         writes++;
+        if (droppedUploadResponse && path === first) {
+          droppedUploadResponse = false;
+          response.destroy();
+          return;
+        }
         response.statusCode = 201;
         response.end('{}');
       } else if (stored.has(path)) {
         assert.equal(request.method, 'GET');
+        if (interruptedRead && path === second) {
+          interruptedRead = false;
+          response.destroy();
+          return;
+        }
         response.setHeader('Content-Type', 'image/png');
         response.end(stored.get(path));
       } else {
@@ -74,6 +86,7 @@ test('crop photo backup and restore verify bytes and preserve existing objects',
     };
     const run = (...args) => runFile(process.execPath, [script, ...args], { env });
     await writeFile(list, '\uFEFF' + second + '\r\n' + first + '\r\n');
+    interruptedRead = true;
     assert.match((await run('backup', list, archive)).stdout, /Archived 2 photo/);
     assert.match((await run('verify', archive)).stdout, /Verified 2 photo/);
     const manifest = JSON.parse(await readFile(join(archive, 'manifest.json'), 'utf8'));
@@ -97,6 +110,7 @@ test('crop photo backup and restore verify bytes and preserve existing objects',
     assert.equal(writes, 0);
     publicBucket = false;
 
+    droppedUploadResponse = true;
     assert.match((await run('restore', archive)).stdout, /including 2 missing photo/);
     assert.deepEqual(stored, new Map([[first, photo], [second, photo]]));
     assert.match((await run('restore', archive)).stdout, /including 0 missing photo/);
