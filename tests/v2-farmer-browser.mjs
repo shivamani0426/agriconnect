@@ -7,6 +7,7 @@ const uid='080b0000-0000-4000-8000-000000000001',sid='080b0000-0000-4000-8000-00
 const user={id:uid,aud:'authenticated',role:'authenticated',email:'test@example.invalid',app_metadata:{provider:'email'},user_metadata:{},created_at:new Date().toISOString()};
 const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
 const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
+let inventoryReads=0;
 let browser,seller=null,lots=[],attempts=[],uploads=[],photoDrafts=[],legacyCalls=[];
 let expireNextPhotoDraft=false;
 let accountRole='manager';
@@ -52,7 +53,7 @@ try{
    if(failWorkspaceLoad){failWorkspaceLoad=false;return send({message:'Network issue'},503)}
    return send(seller?[seller]:[]);
   }
-  if(p.endsWith('/rpc/v2_my_inventory'))return send(lots);
+  if(p.endsWith('/rpc/v2_my_inventory')){inventoryReads++;return send(lots)}
   if(p.endsWith('/rpc/v2_register_seller')){seller={id:sid,display_name:req.postDataJSON().p_name};return send(sid)}
   if(p.endsWith('/rpc/v2_begin_web_photo')){
    const {p_request,p_extension}=req.postDataJSON();
@@ -157,6 +158,11 @@ try{
  // WhatsApp hides the crop and changes the price while the web form is open.
  await inventory.getByLabel('Price (₹/kg)').fill('31');
  Object.assign(lots[0],{price_paise_per_kg:3350,published:false});
+ const readsBeforeFocus=inventoryReads;
+ await inventory.getByLabel('Price (₹/kg)').blur();
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ assert.equal(await inventory.getByLabel('Price (₹/kg)').inputValue(),'31');
+ assert.equal(inventoryReads,readsBeforeFocus,'Do not refresh over a draft after the farmer leaves the price field');
  await inventory.getByRole('button',{name:'Save listing'}).click();
  await page.getByText(/This listing changed elsewhere/).waitFor({timeout:5000});
  assert.equal(await inventory.getByLabel('Price (₹/kg)').inputValue(),'33.5');
@@ -167,6 +173,11 @@ try{
  await page.getByText('Listing updated.',{exact:true}).waitFor();
  assert.equal(lots[0].price_paise_per_kg,3200);assert.equal(lots[0].published,false);
  assert.equal(await inventoryPhoto.isVisible(),true);
+ Object.assign(lots[0],{price_paise_per_kg:3950,published:true,available_kg:3.25});
+ await page.evaluate(()=>{document.activeElement.blur();window.dispatchEvent(new Event('focus'))});
+ await inventory.getByText(/3.25 kg available/).waitFor({timeout:5000});
+ assert.equal(await inventory.getByLabel('Price (₹/kg)').inputValue(),'39.5');
+ assert.equal(await inventory.getByLabel('Visible in marketplace').isChecked(),true);
  await page.getByRole('button',{name:'Customer orders',exact:true}).click();
  await page.getByText('Could not load your orders. Try again.',{exact:true}).waitFor();
  assert.equal(await page.getByText('No orders yet.',{exact:true}).count(),0);
