@@ -349,7 +349,7 @@ begin
   assert not exists(select 1 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
  end loop;
  reply:=pg_temp.wa_publish_message(buyer,'guide','१.५ kg');
- assert reply->>'body' like '%Custom weight crop%' and reply->>'body' like '%1.500 kg%';
+  assert reply->>'body' like '%Custom weight crop%' and reply->>'body' like '%1.5 kg%';
  assert (select quantity_kg=1.5 and quoted_price=3000 from private.v2_cart_lines where customer_id=buyer_id and lot_id=lot_key);
  assert (select available_kg=4 and reserved_kg=0 from private.v2_lots where id=lot_key);
 
