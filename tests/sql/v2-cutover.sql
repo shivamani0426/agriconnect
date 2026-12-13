@@ -457,6 +457,7 @@ reset role;
 \ir v2-whatsapp-delivery-timeline.sql
 \ir v2-whatsapp-checkout-receipt.sql
 \ir v2-whatsapp-cart-conflicts.sql
+\ir v2-cross-channel-journey.sql
 \ir v2-web-photo-cleanup.sql
 \if :{?restore_rehearsal}
 \if :restore_rehearsal
