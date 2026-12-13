@@ -213,8 +213,8 @@ begin
  perform pg_temp.wa_publish_message(buyer,'guide','HI');
  perform pg_temp.wa_publish_menu(buyer,'orders');
  reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
- assert jsonb_array_length(reply->'list')=7,'Three ratings, next page, items, support and main menu must fit';
- assert reply->'list'->3->>'title'='Next page';
+ assert jsonb_array_length(reply->'list')=7,'Two ratings, next page, items, support, timeline and main menu must fit';
+ assert reply->'list'->2->>'title'='Next page';
  assert (reply->>'body') not like '%https://%';
  reply:=pg_temp.wa_publish_menu(buyer,'orderitems');
  assert reply->>'body' like 'Order items · #%';
@@ -229,7 +229,7 @@ begin
  -- A rating from the website between taps must not shift the next WhatsApp page.
  insert into private.v2_reviews(line_id,stars) values(first_line,4);
  reply:=pg_temp.wa_publish_menu(buyer,'reviewpage');
- assert jsonb_array_length(reply->'list')=5,'Four remaining items and a back action must fit';
+ assert jsonb_array_length(reply->'list')=6,'Five remaining items and a back action must fit';
  reply:=pg_temp.wa_publish_menu(buyer,'reviewchoose','line',sixth_line::text);
  assert reply->>'body' like 'Rate produce · Rating crop %';
  reply:=pg_temp.wa_publish_menu(buyer,'rating','stars','5');
