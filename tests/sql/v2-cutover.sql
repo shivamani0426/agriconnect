@@ -44,6 +44,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261213034537_v2_whatsapp_listing_controls.sql
 \ir ../../supabase/releases/v2/20261213035225_v2_whatsapp_order_support.sql
 \ir ../../supabase/releases/v2/20261213042148_v2_whatsapp_catalogue_search.sql
+\ir ../../supabase/releases/v2/20261213042815_v2_whatsapp_farmer_profile.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
@@ -446,6 +447,7 @@ reset role;
 \ir v2-whatsapp-publishing.sql
 \ir v2-whatsapp-order-support.sql
 \ir v2-whatsapp-catalogue-search.sql
+\ir v2-whatsapp-farmer-profile.sql
 \ir v2-web-photo-cleanup.sql
 \if :{?restore_rehearsal}
 \if :restore_rehearsal

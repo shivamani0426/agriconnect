@@ -20,6 +20,14 @@ test('valid text, duplicate and actual list events use durable prepare before di
  await handle(await request(payload({messages:[msg('text',{text:{body:list.list[0].id}})]})));
  assert.equal(calls[6][1].route,'guide');
 });
+test('direct prepared text preserves a farm name starting with a command word',async()=>{
+ let prepared;
+ const direct=createHandler({env,preservePreparedText:true,now:()=>now,
+  prepare:async input=>{prepared=input;},dispatch:async()=>{}});
+ await direct(await request(payload({messages:[msg('text',{text:{body:'Buy Fresh Farm'}})]})));
+ assert.equal(prepared.route,'order');
+ assert.equal(prepared.command,'Buy Fresh Farm');
+});
 test('invalid signature, list ID and unallowlisted sender never dispatch',async()=>{
  let n=0;const handle=createHandler({env,now:()=>now,prepare:async()=>n++,dispatch:async()=>n++});
  assert.equal((await handle(await request(payload(),'wrong'))).status,403);
