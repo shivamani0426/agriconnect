@@ -61,7 +61,7 @@ try{
    (row.crop+' '+row.seller_name).toLowerCase().includes(b.p_query.toLowerCase())).slice(0,b.p_limit));
  }
  if(p.endsWith('/rpc/v2_cart')){cartReads++;return send(cart)}
- if(p.endsWith('/rpc/v2_cart_set')){const b=req.postDataJSON();assert.equal(b.p_revision,cart.revision);const product=products.find(x=>x.lot_id===b.p_lot);assert.ok(product);cart.lines=cart.lines.filter(x=>x.lot_id!==b.p_lot);if(b.p_qty)cart.lines.push({...product,quantity_kg:b.p_qty,quoted_price:b.p_price,current_price:b.p_price,published:true});cart.revision++;return send(null)}
+ if(p.endsWith('/rpc/v2_cart_set')){const b=req.postDataJSON();if(b.p_revision!==cart.revision)return send({code:'P0001',message:'Cart changed; refresh'},400);const product=products.find(x=>x.lot_id===b.p_lot);assert.ok(product);if(b.p_price!==product.price_paise_per_kg&&b.p_qty)return send({code:'P0001',message:'Stock or price changed; refresh'},400);cart.lines=cart.lines.filter(x=>x.lot_id!==b.p_lot);if(b.p_qty)cart.lines.push({...product,quantity_kg:b.p_qty,quoted_price:b.p_price,current_price:b.p_price,published:true});cart.revision++;return send(null)}
  if(p.endsWith('/rpc/v2_checkout')){
   const b=req.postDataJSON();
   checkoutCalls.push(b);
@@ -150,6 +150,25 @@ try{
  await page.getByRole('button',{name:'Marketplace',exact:true}).click();
  assert.equal(await tomato.getByRole('button',{name:'Stock limit reached'}).isDisabled({timeout:5000}),true);
  cart.lines=[];cart.revision++;
+ await page.getByRole('button',{name:'Marketplace',exact:true}).click();
+ await page.getByLabel('Search produce or farmer').fill('Tomatoes');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.getByRole('heading',{name:'Carrots',exact:true}).waitFor({state:'detached'});
+ cart.lines=[{...products[0],quantity_kg:2,quoted_price:3000,current_price:3000,published:true}];
+ cart.revision++;
+ await tomato.getByRole('button',{name:'Add to cart'}).click();
+ await page.getByRole('alert').filter({hasText:'Your cart changed in another session'}).waitFor({timeout:5000});
+ await page.getByRole('button',{name:'Cart (1)',exact:true}).waitFor();
+ assert.equal(cart.lines[0].quantity_kg,2,'The rejected add must not be replayed');
+ products[0].price_paise_per_kg=3500;
+ await tomato.getByRole('button',{name:'Add to cart'}).click();
+ await page.getByRole('alert').filter({hasText:'Stock or price changed'}).waitFor();
+ await tomato.getByText("₹35.00/kg",{exact:true}).waitFor();
+ assert.equal(await page.getByRole('heading',{name:'Carrots',exact:true}).count(),0,'Keep the current search after a conflict');
+ assert.equal(cart.lines[0].quantity_kg,2);
+ products[0].price_paise_per_kg=3000;
+ cart.lines=[];cart.revision++;
+ await page.getByRole('button',{name:'Clear filters'}).click();
  await page.getByRole('button',{name:'Marketplace',exact:true}).click();
  for(const crop of ['Tomatoes','Carrots']){await page.locator('article').filter({has:page.getByRole('heading',{name:crop,exact:true})}).getByRole('button',{name:'Add to cart'}).click();await page.getByText('Cart updated.',{exact:true}).waitFor();}
  await page.getByRole('button',{name:'Cart (2)',exact:true}).click();
