@@ -10,7 +10,7 @@ export async function signature(secret,body){
  return 'sha256='+hex(await crypto.subtle.sign('HMAC',key,body));
 }
 const hash=async s=>hex(await crypto.subtle.digest('SHA-256',enc.encode(s)));
-export function createHandler({env,claim,finish,send,redeem=async()=> 'invalid',orderCommand,harvestCommand,managerCommand,guide,prepare,dispatch,statusCallback,media,now=()=>Date.now(),report=()=>{}}){
+export function createHandler({env,claim,finish,send,redeem=async()=> 'invalid',orderCommand,harvestCommand,managerCommand,guide,prepare,dispatch,statusCallback,media,preservePreparedText=false,now=()=>Date.now(),report=()=>{}}){
  return async req=>{
   try{
    if(req.method==='GET'){
@@ -72,7 +72,8 @@ export function createHandler({env,claim,finish,send,redeem=async()=> 'invalid',
       const id=await hash(senderConfig.phoneId+':'+m.id);
       if(prepare){
        const route=list?'list':button?'button':link?'link':greeting?'guide':shopping?'order':farming?'harvest':managing?'manager':'guide';
-       await prepare({id,phone:m.from,route,command:link&&!button&&!list?link[1]:shopping||managing?command:original});
+       const preparedCommand=link&&!button&&!list?link[1]:!preservePreparedText&&(shopping||managing)?command:original;
+       await prepare({id,phone:m.from,route,command:preparedCommand});
        await dispatch(m.from,id);
        continue;
       }

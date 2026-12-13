@@ -32,8 +32,9 @@ selected English, Kannada, Telugu or Hindi language.
 Customers can choose a suggested weight or type a custom weight in kilograms.
 The same cart revision, stock, and price checks apply to both choices.
 
-An approved linked farmer can publish through WhatsApp after creating their
-seller profile on the web. The farmer chooses **Publish produce**, sends
+An approved linked farmer can create or update their public farm name from
+**Seller profile** in WhatsApp. First-time farmers can also set their name
+when they choose **Publish produce**. The farmer sends
 `crop | kg | ₹/kg | grade | YYYY-MM-DD` as text or as the caption of a
 JPG, PNG, or WebP produce photo, then confirms the preview. Expiring drafts
 use the same seller and stock rules as the web dashboard. The relay worker

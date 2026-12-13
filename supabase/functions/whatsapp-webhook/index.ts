@@ -93,7 +93,7 @@ const media=createMedia({env,rpc,dbHeaders,dispatch,defer,report:(event:string)=
 const directPhotos=createDirectPhotos({env,rpc,dbHeaders,dispatch,defer,report:(event:string)=>console.warn(event)});
 const relayHandler=createHandler({env,prepare:relay.prepare,statusCallback:relay.statusCallback,dispatch,report:(event:string)=>console.warn(event)});
 const advancedHandler=createHandler({env,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('wa_advanced_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,media:media.start,dispatch,report:(event:string)=>console.warn(event)});
-const directHandler=createHandler({env,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('v2_wa_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,media:directPhotos.start,dispatch,report:(event:string)=>console.warn(event)});
+const directHandler=createHandler({env,preservePreparedText:true,prepare:({id,phone,route,command}: {id:string,phone:string,route:string,command:string})=>rpc('v2_wa_prepare',{p_id:id,p_phone:phone,p_route:route,p_command:command}),statusCallback:relay.statusCallback,media:directPhotos.start,dispatch,report:(event:string)=>console.warn(event)});
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 Deno.serve(async req=>{
  const path=new URL(req.url).pathname;
