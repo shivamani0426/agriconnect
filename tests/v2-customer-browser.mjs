@@ -23,6 +23,7 @@ let browser,cart={revision:0,lines:[]},orders=[],checkoutCalls=[],unexpected=[];
 const photoPath='/object/sign/v2-produce-photos/farm/photo.png';
 let photoLookups=0,photoSigns=0,photoLookupFailures=2;
 let failCatalogueLoad=true;
+let failCatalogueRequest=false;
 let failOrderHistory=false;
 let orderHistoryReads=0;
 let cartReads=0;
@@ -65,7 +66,7 @@ try{
   return route.fulfill({status:200,contentType:'image/png',body:png});
  }
  if(p.endsWith('/rpc/v2_search_catalogue')){
-  if(failCatalogueLoad){failCatalogueLoad=false;return send({message:'Network issue'},503)}
+  if(failCatalogueLoad||failCatalogueRequest){failCatalogueLoad=false;failCatalogueRequest=false;return send({message:'Network issue'},503)}
   const b=req.postDataJSON();
   return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&(!b.p_grade||row.declared_grade===b.p_grade)&&
    (row.crop+' '+row.seller_name).toLowerCase().includes(b.p_query.toLowerCase())).slice(0,b.p_limit));
@@ -137,8 +138,12 @@ try{
  const rare=page.getByRole('heading',{name:'Dragon fruit',exact:true});
  assert.equal(await rare.count(),0,'Later listing should require search or pagination');
  const gradeFilter=page.getByRole('combobox',{name:/^Declared grade/});
+ failCatalogueRequest=true;
  await gradeFilter.selectOption('B');
  await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.getByText('The search could not load. Showing the previous results.',{exact:true}).waitFor({timeout:5000});
+ assert.equal(await page.getByRole('heading',{name:'Tomatoes',exact:true}).count(),1);
+ await page.getByRole('button',{name:'Retry search',exact:true}).click();
  await rare.waitFor();
  assert.equal(await page.getByRole('heading',{name:'Tomatoes',exact:true}).count(),0,'Grade filter includes matching listings beyond the first unfiltered page');
  await gradeFilter.selectOption('A');
@@ -146,7 +151,9 @@ try{
  await rare.waitFor({state:'detached'});
  const lastGradeA=page.getByRole('heading',{name:'Demo lot 48',exact:true});
  assert.equal(await lastGradeA.count(),0);
+ failCatalogueRequest=true;
  await page.getByRole('button',{name:'Load more',exact:true}).click();
+ await page.getByRole('button',{name:'Retry loading more',exact:true}).click({timeout:5000});
  await lastGradeA.waitFor();
  assert.equal(await rare.count(),0,'The next page must retain the active grade');
  await page.getByRole('button',{name:'Clear filters'}).click();
