@@ -34,6 +34,8 @@ WhatsApp order statuses, farmer earnings labels and recovery prompts follow the
 selected English, Kannada, Telugu or Hindi language.
 Customers can choose a suggested weight or type a custom weight in kilograms.
 The same cart revision, stock, and price checks apply to both choices.
+After confirming a WhatsApp checkout, the customer sees the demo total and
+separate farmer order references. Each reference opens its order in chat.
 
 An approved linked farmer can create or update their public farm name from
 **Seller profile** in WhatsApp. First-time farmers can also set their name

@@ -110,7 +110,12 @@ for(const [i,c] of customers.entries()){
  const cart=JSON.parse(await web(c.id,'select public.v2_cart()'));
  assert.equal(cart.lines.length,winner?0:2,'A rejected checkout must keep both cart lines');
  if(c.phone){
-  assert.match((await reply(c.message)).body,winner?/My orders/:/Stock, price or order changed/);
+  const delivered=await reply(c.message);
+  assert.match(delivered.body,winner?/Demo order placed.*₹120\.00/s:/Stock, price or order changed/);
+  if(winner){
+   const references=JSON.parse(await run(`select json_agg('#'||left(id::text,8)) from private.v2_orders where checkout_id='${winner.id}'`));
+   assert.ok(references.every(reference=>delivered.body.includes(reference)));
+  }
   assert.equal(await prepare(c.phone,'button',c.tap,c.message),'f');
  }else{
   assert.equal(outcomes[i],winner?.id??null);
