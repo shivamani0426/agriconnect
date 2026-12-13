@@ -166,10 +166,32 @@ try{
  await tomato.getByText("₹35.00/kg",{exact:true}).waitFor();
  assert.equal(await page.getByRole('heading',{name:'Carrots',exact:true}).count(),0,'Keep the current search after a conflict');
  assert.equal(cart.lines[0].quantity_kg,2);
+ products[0].price_paise_per_kg=1;
+ products[0].available_kg=0.499;
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await tomato.getByText('Minimum order is 0.5 kg at this price.').waitFor({timeout:5000});
+ assert.equal(await tomato.getByRole('button',{name:'Below minimum weight'}).isDisabled(),true);
+ products[0].available_kg=0.5;
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await tomato.getByText('0.5 kg available',{exact:true}).waitFor();
+ // Empty the cart through the other channel so the minimum applies to a fresh add.
+ cart.lines=[];cart.revision++;
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await page.getByRole('button',{name:'Cart (0)',exact:true}).waitFor();
+ await tomato.getByRole('button',{name:'Add to cart'}).click();
+ await page.getByText('Cart updated.',{exact:true}).waitFor();
+ assert.equal(cart.lines[0].quantity_kg,0.5);
+ await page.getByRole('button',{name:'Cart (1)',exact:true}).click();
+ const minimumInput=page.getByRole('heading',{name:'Your shared cart'}).locator('..').getByLabel('Quantity (kg)');
+ assert.equal(await minimumInput.getAttribute('min'),'0.5');
+ await minimumInput.fill('0.499');
+ assert.equal(await minimumInput.evaluate(input=>input.validity.rangeUnderflow),true);
+ await page.getByText(/Produce subtotal: .*0.01/).waitFor();
+ products[0].available_kg=10;
  products[0].price_paise_per_kg=3000;
  cart.lines=[];cart.revision++;
- await page.getByRole('button',{name:'Clear filters'}).click();
  await page.getByRole('button',{name:'Marketplace',exact:true}).click();
+ await page.getByRole('button',{name:'Clear filters'}).click();
  for(const crop of ['Tomatoes','Carrots']){await page.locator('article').filter({has:page.getByRole('heading',{name:crop,exact:true})}).getByRole('button',{name:'Add to cart'}).click();await page.getByText('Cart updated.',{exact:true}).waitFor();}
  await page.getByRole('button',{name:'Cart (2)',exact:true}).click();
  await page.getByRole('heading',{name:'Your shared cart'}).waitFor();
