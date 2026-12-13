@@ -81,7 +81,9 @@ try{
    return route.fulfill({status:200,contentType:'image/jpeg',body:Buffer.from(jpeg,'base64')});
   }
   if(p.endsWith('/rpc/v2_publish_lot')){
-   const b=req.postDataJSON();attempts.push(b);
+   const b=req.postDataJSON();
+   if(b.p_crop==='Rejected crop')return send({code:'P0001',message:'Invalid produce details'},400);
+   attempts.push(b);
    if(!lots.length)lots=[{lot_id:lid,crop:b.p_crop,grade:b.p_grade,harvest_date:b.p_date,price_paise_per_kg:b.p_price,total_kg:b.p_quantity,available_kg:b.p_quantity,reserved_kg:0,delivered_kg:0,published:true,photo_path:b.p_photo}];
    assert.deepEqual(b,attempts[0]);
    if(attempts.length<=2)return route.abort('failed');
@@ -116,6 +118,11 @@ try{
  await page.getByLabel('Quantity (kg)').fill('10');
  await page.getByLabel('Price (₹/kg)').fill('30');
  await page.getByLabel('I own this produce and confirm these details are accurate.').check();
+ await page.getByLabel('Crop name').fill('Rejected crop');
+ await page.getByRole('button',{name:'Publish directly'}).click();
+ await page.getByRole('alert').filter({hasText:'The produce details were rejected'}).waitFor({timeout:5000});
+ assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),'agriconnect:publication:'+uid),null);
+ await page.getByLabel('Crop name').fill('Tomatoes');
  const photoInput=page.getByLabel('Actual produce photo (optional)');
  const file={name:'tomatoes.png',mimeType:'image/png'};
  await photoInput.setInputFiles({...file,buffer:Buffer.from('not a PNG')});

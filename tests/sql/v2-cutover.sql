@@ -54,6 +54,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261213140845_v2_whatsapp_cart_edit_conflicts.sql
 \ir ../../supabase/releases/v2/20261213142545_v2_whatsapp_cart_previous_page.sql
 \ir ../../supabase/releases/v2/20261213143130_v2_stale_order_resolution.sql
+\ir ../../supabase/releases/v2/20261213143530_v2_harvest_calendar.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
@@ -159,6 +160,29 @@ values ('08110000-0000-4000-8000-000000000004', 'Second farmer', 'farmer');
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '08110000-0000-4000-8000-000000000002', true);
 select public.v2_register_seller('Cutover test farm');
+reset role;
+-- Both channels use the Indian calendar even if the connection is on another date.
+savepoint harvest_calendar;
+do $$
+declare market_day date:=(now() at time zone 'Asia/Kolkata')::date;
+begin
+ perform set_config('TimeZone',case when (now() at time zone 'Pacific/Kiritimati')::date<>market_day
+  then 'Pacific/Kiritimati' else 'Etc/GMT+12' end,true);
+ assert current_date<>market_day;
+ assert private.v2_wa_produce_details('Tomato | 5 | 30 | A | '||market_day) is not null;
+ assert private.v2_wa_produce_details('Tomato | 5 | 30 | A | '||(market_day+1)) is null;
+ assert public.v2_publish_lot('Harvest date fixture','A',market_day,3000,3,gen_random_uuid()) is not null;
+ begin
+  perform public.v2_publish_lot('Future harvest fixture','A',market_day+1,3000,3,gen_random_uuid());
+  raise exception 'Future harvest was accepted';
+ exception when raise_exception then
+  if sqlerrm<>'Invalid produce details' then raise; end if;
+ end;
+end
+$$;
+rollback to savepoint harvest_calendar;
+release savepoint harvest_calendar;
+set local role authenticated;
 select public.v2_publish_lot('Tomatoes', 'A', current_date, 3000, 3, gen_random_uuid());
 select set_config('request.jwt.claim.sub', '08110000-0000-4000-8000-000000000004', true);
 select public.v2_register_seller('River farm');
