@@ -51,6 +51,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261213050250_v2_whatsapp_checkout_receipt.sql
 \ir ../../supabase/releases/v2/20261213113132_v2_whatsapp_cart_conflicts.sql
 \ir ../../supabase/releases/v2/20261213115700_v2_save_listing.sql
+\ir ../../supabase/releases/v2/20261213140845_v2_whatsapp_cart_edit_conflicts.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;

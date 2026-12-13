@@ -38,12 +38,29 @@ begin
  assert not (reply->'list' @> '[{"title":"Checkout"}]'::jsonb);
  assert not exists(select 1 from private.v2_checkouts where address=fixture_address);
 
+ reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',repriced_lot::text);
+ perform pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ update private.v2_lots set price_paise_per_kg=4500 where id=repriced_lot;
+ reply:=pg_temp.wa_publish_message(buyer,'guide','2');
+ assert (reply->>'body') like '%Repriced crop%Price changed%','Stale quantity prompt did not return the latest cart';
+ assert (select quantity_kg=1.5 and quoted_price=3000 from private.v2_cart_lines
+  where customer_id=fixture_buyer and lot_id=repriced_lot),'Rejected quantity update changed the cart';
+ update private.v2_lots set price_paise_per_kg=4000 where id=repriced_lot;
+
+ reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',hidden_lot::text);
+ -- Simulate another session updating the cart revision while this button is open.
+ perform private.v2_cart_set(repriced_lot,1.5,4000,(private.v2_cart()->>'revision')::bigint);
+ reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->1->>'id');
+ assert (reply->>'body') like '%Hidden crop%Unavailable%','Stale remove button did not return the latest cart';
+ assert exists(select 1 from private.v2_cart_lines where customer_id=fixture_buyer and lot_id=hidden_lot);
+ update private.v2_lots set price_paise_per_kg=4100 where id=repriced_lot;
+
  reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',hidden_lot::text);
  assert reply->'buttons' @> '[{"title":"Go back"},{"title":"Remove item"}]'::jsonb;
  reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->1->>'id');
  assert (reply->>'body') not like '%Hidden crop%';
  reply:=pg_temp.wa_publish_menu(buyer,'cartitem','lot',repriced_lot::text);
- assert (reply->>'body') like '%₹30 → ₹40/kg';
+ assert (reply->>'body') like '%₹40 → ₹41/kg';
  perform pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
  reply:=pg_temp.wa_publish_message(buyer,'guide','1.5');
  assert reply->'list' @> '[{"title":"Checkout"}]'::jsonb;
@@ -51,7 +68,7 @@ begin
  perform pg_temp.wa_publish_menu(buyer,'address');
  reply:=pg_temp.wa_publish_message(buyer,'guide',fixture_address);
  reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
- assert (reply->>'body') like 'Demo order placed%Demo total · ₹60.00%';
+ assert (reply->>'body') like 'Demo order placed%Demo total · ₹61.50%';
  assert (select available_kg=3.5 and reserved_kg=1.5 from private.v2_lots where id=repriced_lot);
  assert (select available_kg=5 and reserved_kg=0 from private.v2_lots where id=hidden_lot);
 end
