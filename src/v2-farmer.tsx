@@ -72,6 +72,8 @@ async function prepareUploadPhoto(file:File){
 export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string}){
  const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loadState,setLoadState]=useState<'loading'|'ready'|'failed'>('loading'),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [section,setSection]=useState<'publish'|'inventory'|'orders'>('publish');
+ const inventoryPanel=useRef<HTMLElement>(null);
+ const [inventorySyncDelayed,setInventorySyncDelayed]=useState(false);
  const mounted=useRef(false),lock=useRef(false);
  const draft=useRef<{signature:string;request:string;path:string|null;uploaded:boolean;file:File|null;uploadFile:File|null}|null>(null);
  const [photo,setPhoto]=useState<File|null>(null);
@@ -80,7 +82,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  const recovered=savedPublication?.sellerId===seller?.id?savedPublication:null;
  async function refresh(){
   const [s,l]=await Promise.all([result(client().rpc('v2_my_seller')),result(client().rpc('v2_my_inventory'))]);
-  if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[]);setLoadState('ready')}
+  if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[]);setLoadState('ready');setInventorySyncDelayed(false)}
  }
  async function loadWorkspace(){
   try{await refresh()}catch{
@@ -89,6 +91,49 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   }
  }
  useEffect(()=>{mounted.current=true;void act(loadWorkspace);return()=>{mounted.current=false}},[]);
+ useEffect(()=>{
+  if(section!=='inventory'||busy||loadState!=='ready'||!seller)return;
+  const controller=new AbortController();
+  const {signal}=controller;
+  let pending=false;
+  function canRefresh(){
+   if(signal.aborted||lock.current||document.visibilityState!=='visible')return false;
+   const forms=inventoryPanel.current?.querySelectorAll('form')??[];
+   return Array.from(forms).every(form=>{
+    if(form.contains(document.activeElement))return false;
+    return Array.from(form.querySelectorAll('input')).every(input=>
+     input.type==='checkbox'?input.checked===input.defaultChecked:input.value===input.defaultValue
+    );
+   });
+  }
+  async function syncInventory(){
+   if(pending||!canRefresh())return;
+   pending=true;
+   try{
+    await assertSession();
+    if(!canRefresh())return;
+    const inventory=await result(client().rpc('v2_my_inventory').abortSignal(signal));
+    if(!canRefresh())return;
+    setLots((inventory??[]) as Lot[]);
+    setInventorySyncDelayed(false);
+   }catch{
+    if(canRefresh())setInventorySyncDelayed(true);
+   }finally{
+    pending=false;
+   }
+  }
+  const timer=window.setInterval(syncInventory,30_000);
+  window.addEventListener('focus',syncInventory);
+  window.addEventListener('online',syncInventory);
+  document.addEventListener('visibilitychange',syncInventory);
+  return ()=>{
+   controller.abort();
+   window.clearInterval(timer);
+   window.removeEventListener('focus',syncInventory);
+   window.removeEventListener('online',syncInventory);
+   document.removeEventListener('visibilitychange',syncInventory);
+  };
+ },[uid,section,busy,loadState,seller?.id]);
  async function assertSession(){const {data,error}=await client().auth.getSession();if(!mounted.current||error||data.session?.user.id!==uid)throw new Error('Account changed. Sign in again.');}
  function clearPublication(){
   draft.current=null;
@@ -195,7 +240,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   <p>A publication request is still pending for {recovered.details.p_crop} ({recovered.details.p_quantity} kg).</p>
   <button type="button" onClick={resumePublication} disabled={busy}>Resume publication</button>
  </div>:<form onSubmit={publish}><label>Crop name<input name="crop" required maxLength={100}/></label><label>Harvest date<input name="date" type="date" defaultValue={day()} max={day()} required/></label><label>Quantity (kg)<input name="quantity" type="number" min=".001" max="10000" step=".001" required/></label><label>Farmer-declared grade<select name="grade"><option>A</option><option>B</option><option>C</option></select></label><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" required/></label><label>Actual produce photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setPhoto(e.target.files?.[0]??null)} disabled={busy}/></label><label className="checkline"><input type="checkbox" required/>I own this produce and confirm these details are accurate.</label><button disabled={busy}>Publish directly</button></form>}</section>
- {section==='orders'&&<DirectOrders uid={uid} farmer={true}/>}{section==='inventory'&&<section className="panel"><h2>My inventory</h2>{lots.length===0?<p>No produce published yet.</p>:lots.map(lot=><article className="item inventory-listing" key={lot.lot_id}><ProducePhoto lotId={lot.lot_id} crop={lot.crop} alt={lot.crop+' produce photo'} hasPhoto={!!lot.photo_path} path={lot.photo_path??undefined}/><div><h3>{lot.crop}</h3><p>{money(lot.price_paise_per_kg)}/kg · Declared grade {lot.grade}</p><p>{lot.available_kg} kg available · {lot.reserved_kg} kg reserved · {lot.delivered_kg} kg delivered</p><form key={lot.price_paise_per_kg+":"+lot.published} onSubmit={e=>changeListing(e,lot)}><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" defaultValue={lot.price_paise_per_kg/100} required/></label><label className="checkline"><input type="checkbox" name="published" value="yes" defaultChecked={lot.published}/>Visible in marketplace</label><button disabled={busy}>Save listing</button></form></div></article>)}</section>}
+ {section==='orders'&&<DirectOrders uid={uid} farmer={true}/>}{section==='inventory'&&<section className="panel" ref={inventoryPanel}><h2>My inventory</h2>{inventorySyncDelayed&&<p role="status">Could not check for inventory updates. Use Refresh to try again.</p>}{lots.length===0?<p>No produce published yet.</p>:lots.map(lot=><article className="item inventory-listing" key={lot.lot_id}><ProducePhoto lotId={lot.lot_id} crop={lot.crop} alt={lot.crop+' produce photo'} hasPhoto={!!lot.photo_path} path={lot.photo_path??undefined}/><div><h3>{lot.crop}</h3><p>{money(lot.price_paise_per_kg)}/kg · Declared grade {lot.grade}</p><p>{lot.available_kg} kg available · {lot.reserved_kg} kg reserved · {lot.delivered_kg} kg delivered</p><form key={lot.price_paise_per_kg+":"+lot.published} onSubmit={e=>changeListing(e,lot)}><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" defaultValue={lot.price_paise_per_kg/100} required/></label><label className="checkline"><input type="checkbox" name="published" value="yes" defaultChecked={lot.published}/>Visible in marketplace</label><button disabled={busy}>Save listing</button></form></div></article>)}</section>}
  </>}</>}
  </section>
 }
