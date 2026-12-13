@@ -10,6 +10,9 @@ declare
  hidden_lot uuid;
  rev bigint;
  reply jsonb;
+ page_one jsonb;
+ menu_id text;
+ item_id uuid;
 begin
  select id into strict farm_key from private.v2_sellers where display_name='Cutover test farm';
  insert into private.v2_lots(seller_id,request_id,crop,grade,harvest_date,
@@ -71,6 +74,26 @@ begin
  assert (reply->>'body') like 'Demo order placed%Demo total · ₹61.50%';
  assert (select available_kg=3.5 and reserved_kg=1.5 from private.v2_lots where id=repriced_lot);
  assert (select available_kg=5 and reserved_kg=0 from private.v2_lots where id=hidden_lot);
+ for item_id in
+  insert into private.v2_lots(seller_id,request_id,crop,grade,harvest_date,
+   original_price_paise_per_kg,price_paise_per_kg,total_kg,available_kg)
+  select farm_key,gen_random_uuid(),'Page crop '||i,'A',current_date,3000,3000,5,5
+  from generate_series(1,7) i returning id
+ loop
+  perform private.v2_cart_set(item_id,1,3000,(private.v2_cart()->>'revision')::bigint);
+ end loop;
+ perform pg_temp.wa_publish_message(buyer,'guide','HI');
+ page_one:=pg_temp.wa_publish_menu(buyer,'cart');
+ select row->>'id' into strict menu_id from jsonb_array_elements(page_one->'list') row
+ where row->>'title'='Next page';
+ reply:=pg_temp.wa_publish_message(buyer,'list',menu_id);
+ assert jsonb_array_length(reply->'list')=7,'Keep all cart controls inside the supported action limit';
+ assert reply->'list' @> '[{"title":"Checkout"},{"title":"Next page"},{"title":"Previous page"}]'::jsonb;
+ select row->>'id' into strict menu_id from jsonb_array_elements(reply->'list') row
+ where row->>'title'='Previous page';
+ reply:=pg_temp.wa_publish_message(buyer,'list',menu_id);
+ assert reply->>'body'=page_one->>'body','Previous page must return to the first cart page';
+ assert (select count(*) from private.v2_cart_lines where customer_id=fixture_buyer)=7;
 end
 $$;
 
