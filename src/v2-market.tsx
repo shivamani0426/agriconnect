@@ -198,7 +198,26 @@ export function CustomerMarket({uid}:{uid:string}){
  },[uid,tab,busy,cartLoaded,cart.revision]);
  const total=cart.lines.reduce((n,l)=>n+linePaise(l),0);
  const stale=cart.lines.some(l=>!l.published||Number(l.available_kg)<Number(l.quantity_kg)||l.current_price!==l.quoted_price);
- function setLine(id:string,qty:number,price:number){void act(async()=>{if(attempt.current)throw new Error('Retry the previous checkout before editing your cart.');await rpc('v2_cart_set',{p_lot:id,p_qty:qty,p_price:price,p_revision:cart.revision});await refreshCart();setNotice('Cart updated.')})}
+ function setLine(id:string,qty:number,price:number){
+  void act(async()=>{
+   if(attempt.current)throw new Error('Retry the previous checkout before editing your cart.');
+   const {error}=await client().rpc('v2_cart_set',{p_lot:id,p_qty:qty,p_price:price,p_revision:cart.revision});
+   if(error){
+    if(error.code==='P0001'&&error.message==='Cart changed; refresh'){
+     await refreshCart();
+     throw new Error('Your cart changed in another session. Review the latest quantities and try again.');
+    }
+    if(error.code==='P0001'&&error.message==='Stock or price changed; refresh'){
+     if(tab==='market')await refreshMarket();
+     else await refreshCart();
+     throw new Error('Stock or price changed. Review the latest details before trying again.');
+    }
+    throw new Error(error.message);
+   }
+   await refreshCart();
+   setNotice('Cart updated.');
+  });
+ }
  function clearCheckout(){
   attempt.current=null;
   try{sessionStorage.removeItem(storageKey)}catch{/* Browser storage may be unavailable. */}
