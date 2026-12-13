@@ -8,6 +8,8 @@ declare
  reply jsonb;
  menu_id text;
  farm_key uuid;
+ order_key uuid;
+ stale_cancel text;
 begin
  select id into strict farm_key from private.v2_sellers where display_name='Cutover test farm';
  with checkout_fixtures as (
@@ -38,6 +40,18 @@ begin
  where row->>'title'='Previous page';
  reply:=pg_temp.wa_publish_message(buyer,'list',menu_id);
  assert reply->>'body'=newest->>'body','Previous page must return to the newest orders';
+ select (actions->0->>'order')::uuid into strict order_key from private.v2_wa_state
+ where user_id='08110000-0000-4000-8000-000000000003';
+ perform pg_temp.wa_publish_message(buyer,'list',reply->'list'->0->>'id');
+ reply:=pg_temp.wa_publish_menu(buyer,'cancelcheck','order',order_key::text);
+ stale_cancel:=reply->'buttons'->0->>'id';
+ perform set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000002',true);
+ perform public.v2_transition(order_key,'accepted');
+ perform public.v2_transition(order_key,'packed');
+ reply:=pg_temp.wa_publish_message(buyer,'button',stale_cancel);
+ assert reply->>'body' like '%This choice expired or changed.%Packed%';
+ assert not (reply->'list' @> '[{"title":"Cancel order"}]'::jsonb);
+ assert (select status='packed' and payment_status='simulated_paid' from private.v2_orders where id=order_key);
 end
 $$;
 
