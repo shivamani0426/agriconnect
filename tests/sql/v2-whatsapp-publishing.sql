@@ -121,7 +121,49 @@ begin
  assert public.v2_wa_photo(farmer,photo_lot)=claim->>'path';
  assert public.v2_wa_photo(buyer,photo_lot) is null;
  assert public.v2_wa_photo('919000081199',photo_lot) is null;
- update private.v2_lots set published=true where id=photo_lot;
+
+ -- Manage the hidden crop through the same buttons and list actions used in chat.
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ assert draft->'list' @> '[{"title":"Show crop"}]'::jsonb;
+ draft:=pg_temp.wa_publish_menu(farmer,'farm_visibility');
+ assert not (select published from private.v2_lots where id=photo_lot),'Showing requires confirmation';
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->1->>'id');
+ assert not (select published from private.v2_lots where id=photo_lot),'Cancelling must preserve visibility';
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ draft:=pg_temp.wa_publish_menu(farmer,'farm_visibility');
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ assert draft->>'body' like 'Crop set to visible.%';
+ assert public.v2_wa_photo(buyer,photo_lot)=claim->>'path';
+
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ draft:=pg_temp.wa_publish_menu(farmer,'farm_price');
+ assert draft->>'body' like '%Enter the new price%';
+ foreach confirm_id in array array['0','-1','42.501','21474836.48','NaN','1e2'] loop
+  draft:=pg_temp.wa_publish_message(farmer,'guide',confirm_id);
+  assert draft->>'body' like 'Enter a positive price%';
+ end loop;
+ draft:=pg_temp.wa_publish_message(farmer,'guide','₹४२.५०');
+ assert draft->>'body' like '%₹35.5 → ₹42.5%';
+ assert (select price_paise_per_kg from private.v2_lots where id=photo_lot)=3550;
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ assert draft->>'body' like 'Price updated.%' and draft->>'photo_lot'=photo_lot::text;
+ assert (select price_paise_per_kg from private.v2_lots where id=photo_lot)=4250;
+
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ draft:=pg_temp.wa_publish_menu(farmer,'farm_visibility');
+ update private.v2_lots set price_paise_per_kg=4300 where id=photo_lot;
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ assert draft->>'body' like 'This listing changed.%';
+ assert (select published and price_paise_per_kg=4300 from private.v2_lots where id=photo_lot);
+ draft:=pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id');
+ draft:=pg_temp.wa_publish_menu(farmer,'farm_visibility');
+ confirm_id:=draft->'buttons'->0->>'id';
+ draft:=pg_temp.wa_publish_message(farmer,'button',confirm_id);
+ assert draft->>'body' like 'Crop hidden.%';
+ assert public.v2_wa_photo(buyer,photo_lot) is null;
+ perform pg_temp.wa_publish_message(farmer,'button',confirm_id);
+ assert (select not published and price_paise_per_kg=4300 and available_kg=2.5 from private.v2_lots where id=photo_lot);
+ update private.v2_lots set published=true,price_paise_per_kg=3550 where id=photo_lot;
 
  perform pg_temp.wa_publish_message(farmer,'guide','publish');
  abandoned:=public.v2_wa_claim_publish_photo(abandoned_id,farmer,'png',caption);
