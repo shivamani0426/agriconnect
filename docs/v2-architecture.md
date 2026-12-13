@@ -84,7 +84,7 @@ database-only release can be newer than the Render commit.
 | --- | --- |
 | Farmer and Customer dashboards, sign-in entry points, mobile layout, and installation | Live browser smoke plus dashboard browser suites. Chromium installability and offline fallback were exercised on the hosted build. |
 | Publication, private photo access, checkout, order support, ratings, and inventory restoration | Disposable database checks and dashboard browser suites. A hosted database rehearsal verified checkout across two farms, all six recorded order milestones, issue resolution, and cancellation. It rolled back all test records. |
-| Recovery and concurrency | The Commerce workflow restores a populated test database and races web and WhatsApp checkout against the restored stock. Hosted photo bytes and provider settings require separate backup and recovery procedures. |
+| Recovery and concurrency | The Commerce workflow restores a populated test database and races web and WhatsApp checkout against the restored stock. The photo recovery tool is tested against a disposable Storage API fixture. Provider settings are recovered separately. |
 | WhatsApp menu and order handling | The relay workflow verifies transport and order logic in fixtures. The hosted handler prepared the updated order menu and details in a rolled-back transaction. Earlier handset delivery is confirmed. The scenarios below still need a handset run for the updated release. |
 
 ### WhatsApp handset acceptance
@@ -110,6 +110,40 @@ website. Use synthetic crop names and a demo delivery address.
 Record the release, date, role, scenario, and result. Keep phone numbers and
 linking codes out of the record. Receipt of the greeting alone verifies the
 connection and menu delivery.
+
+### Produce photo backup and recovery
+
+Database backups include Storage metadata. Export the photo bytes separately
+and keep the archive with its matching database snapshot. [Supabase backup documentation](https://supabase.com/docs/guides/platform/backups#types-of-backups)
+
+1. Run `psql -X -qAt -f scripts/produce-photo-paths.sql -o photos.txt` against
+   the matching database snapshot using a connection with read access to the
+   marketplace tables. The file contains the object paths referenced by all
+   listings, including hidden listings.
+2. Set `AGRI_STORAGE_URL` to the source project origin and `AGRI_STORAGE_KEY`
+   to the source server-side Supabase key in the current process. Keep keys
+   and archives in access-restricted storage outside the repository. Use a
+   new archive folder in an encrypted location.
+3. Run `node scripts/produce-photo-recovery.mjs backup photos.txt <archive>`,
+   then `node scripts/produce-photo-recovery.mjs verify <archive>`. The
+   manifest is written after every object is downloaded. Verification checks
+   each file against its recorded SHA-256 checksum.
+4. Rehearse in a disposable destination. Apply the application schema and
+   restore marketplace records with their original IDs. When preparing a
+   logical restore into a new project, let Storage recreate the produce
+   photo object rows through its API. Skip the source object metadata for
+   that bucket. Point both Storage environment variables at the destination
+   and run `node scripts/produce-photo-recovery.mjs restore <archive>`.
+   The script uploads missing objects and reads them back. Existing matching
+   objects are skipped. A conflicting object or a public bucket stops the
+   restore. If the upload reports a conflict while the file is still missing,
+   inspect the destination Storage metadata before retrying.
+5. Compare the restored photo references with the original paths. Open a
+   photo from a farmer account and from an authorized customer account
+   to check the restored site and its Storage policies.
+
+Record the database snapshot, verified file count, destination, and rehearsal
+result for each backup pair. GitHub runs a synthetic byte-level rehearsal.
 
 ## Product direction
 AgriConnect has two dashboards, one for independent farmers and one for customers. Each farmer manages orders and handles issues for their own sales directly. Farmers share a searchable marketplace with stock tracked separately for each listing. Each lot carries a stable seller ID, displayed farmer name, declared grade, price, quantity, harvest date and optional produce photo. Seller authorization uses server-controlled account identity.
