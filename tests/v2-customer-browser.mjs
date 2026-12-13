@@ -405,6 +405,10 @@ try{
  await linking.getByText('LINK '+linkingCodes[0],{exact:true}).waitFor({state:'detached',timeout:5000});
  await linking.getByRole('button',{name:'Generate linking code'}).click();
  await linking.getByText('LINK '+linkingCodes[1],{exact:true}).waitFor();
+ // The ticket can render before the request's status refresh finishes and the poll is installed.
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(
+  button=>button.textContent==='Refresh linking status'&&!button.disabled
+ ));
  waStatus={status:'linked',last4:'0001'};
  await page.clock.fastForward(6_000);
  await linking.getByText('Linked · number ending 0001',{exact:true}).waitFor({timeout:5000});
