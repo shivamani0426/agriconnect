@@ -15,6 +15,9 @@ still uses restricted test recipients.
 Web checkout can retry after a page reload in the same tab. The browser
 stores the request ID and cart revision for the signed-in customer; the
 customer re-enters the demo address after reloading.
+The website reloads the shared cart when it regains focus or reconnects.
+An open cart also refreshes periodically, with synchronization deferred while
+the customer edits a quantity or recovers an earlier checkout.
 
 Marketplace search covers all published in-stock listings by crop or farmer.
 Customers can combine search with a farmer-declared grade filter across pages.

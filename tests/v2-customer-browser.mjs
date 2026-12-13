@@ -25,6 +25,7 @@ let photoLookups=0,photoSigns=0;
 let failCatalogueLoad=true;
 let failOrderHistory=false;
 let orderHistoryReads=0;
+let cartReads=0;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
@@ -59,13 +60,14 @@ try{
   return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&(!b.p_grade||row.declared_grade===b.p_grade)&&
    (row.crop+' '+row.seller_name).toLowerCase().includes(b.p_query.toLowerCase())).slice(0,b.p_limit));
  }
- if(p.endsWith('/rpc/v2_cart'))return send(cart);
+ if(p.endsWith('/rpc/v2_cart')){cartReads++;return send(cart)}
  if(p.endsWith('/rpc/v2_cart_set')){const b=req.postDataJSON();assert.equal(b.p_revision,cart.revision);const product=products.find(x=>x.lot_id===b.p_lot);assert.ok(product);cart.lines=cart.lines.filter(x=>x.lot_id!==b.p_lot);if(b.p_qty)cart.lines.push({...product,quantity_kg:b.p_qty,quoted_price:b.p_price,current_price:b.p_price,published:true});cart.revision++;return send(null)}
  if(p.endsWith('/rpc/v2_checkout')){
   const b=req.postDataJSON();
   checkoutCalls.push(b);
   if(checkoutCalls.length>1){assert.deepEqual(b,checkoutCalls[0]);return send('checkout-test');}
   assert.equal(cart.lines.length,2);assert.equal(b.p_revision,cart.revision);assert.equal(b.p_address,'Demo test address');
+  assert.equal(cart.lines[0].quantity_kg,1.5);
   orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),created_at:demoTime,order_support_available:true,status:i===0?'pending':'arrived',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));
   cart={revision:cart.revision+1,lines:[]};
   return route.abort('failed');
@@ -138,9 +140,32 @@ try{
  for(const crop of ['Tomatoes','Carrots']){await page.locator('article').filter({has:page.getByRole('heading',{name:crop,exact:true})}).getByRole('button',{name:'Add to cart'}).click();await page.getByText('Cart updated.',{exact:true}).waitFor();}
  await page.getByRole('button',{name:'Cart (2)',exact:true}).click();
  await page.getByRole('heading',{name:'Your shared cart'}).waitFor();
+ const cartPanel=page.getByRole('heading',{name:'Your shared cart'}).locator('..');
+ const tomatoQuantity=cartPanel.getByRole('article').filter({hasText:'Tomatoes'}).getByLabel('Quantity (kg)');
+ await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(button=>button.textContent==='Refresh cart')?.disabled);
+ await tomatoQuantity.fill('2.25');
+ const readsWhileEditing=cartReads;
+ cart.lines[0].quantity_kg=1.5;
+ cart.revision++;
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.clock.fastForward(31_000);
+ assert.equal(cartReads,readsWhileEditing,'Background sync must wait while a quantity field is being edited');
+ assert.equal(await tomatoQuantity.inputValue(),'2.25');
+ await tomatoQuantity.blur();
+ await cartPanel.getByText('Cart updated from another session.').waitFor();
+ assert.equal(await tomatoQuantity.inputValue(),'1.5');
+
  await page.getByLabel('Demo delivery address').fill('Demo test address');
  await page.getByLabel('I confirm this demo purchase.').check();
- await page.getByRole('button',{name:'Confirm demo order'}).click();
+ const confirmOrder=page.getByRole('button',{name:'Confirm demo order',exact:true});
+ cart.lines[1].current_price+=100;
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await cartPanel.getByText('Stock or price changed. Update or remove this item.').waitFor();
+ assert.equal(await confirmOrder.isDisabled(),true);
+ cart.lines[1].current_price=cart.lines[1].quoted_price;
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await cartPanel.getByText('Stock or price changed. Update or remove this item.').waitFor({state:'detached'});
+ await confirmOrder.click();
  await page.getByRole('alert').waitFor();
  const storageKey='agriconnect:checkout:'+uid;
  const saved=await page.evaluate(key=>JSON.parse(sessionStorage.getItem(key)),storageKey);
