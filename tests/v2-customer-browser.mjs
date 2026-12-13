@@ -221,10 +221,15 @@ try{
  await page.getByRole('button',{name:'Marketplace',exact:true}).click();
  await page.getByRole('button',{name:'Clear filters'}).click();
  for(const crop of ['Tomatoes','Carrots']){await page.locator('article').filter({has:page.getByRole('heading',{name:crop,exact:true})}).getByRole('button',{name:'Add to cart'}).click();await page.getByText('Cart updated.',{exact:true}).waitFor();}
- await page.getByRole('button',{name:'Cart (2)',exact:true}).click();
+ const customerNav=page.getByRole('group',{name:'Customer dashboard sections'});
+ assert.equal(await customerNav.getByRole('button',{name:'Marketplace',pressed:true}).count(),1);
+ await customerNav.getByRole('button',{name:'Cart (2)',pressed:false}).press('Space');
+ await customerNav.getByRole('button',{name:'Cart (2)',pressed:true}).waitFor();
  await page.getByRole('heading',{name:'Your shared cart'}).waitFor();
  const cartPanel=page.getByRole('heading',{name:'Your shared cart'}).locator('..');
  const tomatoQuantity=cartPanel.getByRole('article').filter({hasText:'Tomatoes'}).getByLabel('Quantity (kg)');
+ const quantityDescription=await tomatoQuantity.getAttribute('aria-describedby');
+ assert.equal(await page.locator('[id="'+quantityDescription+'"]').innerText(),'Tomatoes');
  await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(button=>button.textContent==='Refresh cart')?.disabled);
  Object.assign(cart.lines[0],{quantity_kg:0.285,quoted_price:2500,current_price:2500});
  cart.revision++;

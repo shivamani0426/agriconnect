@@ -196,7 +196,10 @@ try{
  await inventory.getByText(/3.25 kg available/).waitFor({timeout:5000});
  assert.equal(await inventory.getByLabel('Price (₹/kg)').inputValue(),'39.5');
  assert.equal(await inventory.getByLabel('Visible in marketplace').isChecked(),true);
- await page.getByRole('button',{name:'Customer orders',exact:true}).click();
+ const farmerNav=page.getByRole('group',{name:'Farmer dashboard sections'});
+ assert.equal(await farmerNav.getByRole('button',{name:'My inventory',pressed:true}).count(),1);
+ await farmerNav.getByRole('button',{name:'Customer orders',pressed:false}).press('Space');
+ await farmerNav.getByRole('button',{name:'Customer orders',pressed:true}).waitFor();
  await page.getByText('Could not load your orders. Try again.',{exact:true}).waitFor();
  assert.equal(await page.getByText('No orders yet.',{exact:true}).count(),0);
  await page.getByRole('button',{name:'Refresh orders'}).click();
