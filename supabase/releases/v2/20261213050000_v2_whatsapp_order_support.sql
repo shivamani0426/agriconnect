@@ -58,7 +58,7 @@ begin
   if act='issue_send' then
    if kind='new' then perform private.v2_open_order_dispute(oid,category,message);
    else perform private.v2_respond_order_dispute(oid,message); end if;
-  elsif act='issue_input' and length(message) between 5 and case when kind='new' then 500 else 300 end then
+  elsif act='issue_input' and length(message) between 5 and (case when kind='new' then 500 else 300 end) then
    return private.v2_wa_reply(u,lang,private.v2_wa_issue_text(lang,'preview')||E'\n'||message,
     jsonb_build_array(jsonb_build_object('label',private.v2_wa_issue_text(lang,'send'),'act','issue_send','message',message)||route_data,
      cancel_action),'buttons');
