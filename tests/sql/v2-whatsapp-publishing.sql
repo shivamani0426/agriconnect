@@ -44,6 +44,7 @@ declare
  abandoned jsonb;
  confirm_id text;
  successes integer;
+ photo_lot uuid;
 begin
  perform set_config('TimeZone',case when (now() at time zone 'Etc/GMT+12')::date<>india_today
   then 'Etc/GMT+12' else 'Pacific/Kiritimati' end,true);
@@ -91,6 +92,36 @@ begin
  assert (select count(*)=1 from private.v2_lots where crop='Turnips' and total_kg=2.5
   and price_paise_per_kg=3550 and photo_path=claim->>'path' and harvest_date=india_today);
  assert not exists(select 1 from private.v2_wa_publish_photos where message_hash=photo_id);
+ select id into strict photo_lot from private.v2_lots where photo_path=claim->>'path';
+ assert public.v2_wa_photo(buyer,photo_lot)=claim->>'path';
+ perform pg_temp.wa_publish_message(buyer,'guide','HI');
+ perform pg_temp.wa_publish_menu(buyer,'browse');
+ for page in 1..30 loop
+  exit when exists(select 1 from private.wa_links l join private.v2_wa_state s on s.user_id=l.user_id
+   where l.phone=buyer and s.actions @> jsonb_build_array(jsonb_build_object('act','product','lot',photo_lot)));
+  perform pg_temp.wa_publish_menu(buyer,'browse');
+ end loop;
+ draft:=pg_temp.wa_publish_menu(buyer,'product','lot',photo_lot::text);
+ assert draft->>'photo_lot'=photo_lot::text and draft?'buttons';
+ draft:=pg_temp.wa_publish_message(farmer,'guide','HI');
+ assert draft->'list' @> '[{"title":"My inventory"}]'::jsonb;
+ draft:=pg_temp.wa_publish_menu(farmer,'farm');
+ assert draft->>'body' like 'My inventory%' and draft->>'body' not like '%https://%';
+ for page in 1..30 loop
+  exit when exists(select 1 from private.wa_links l join private.v2_wa_state s on s.user_id=l.user_id
+   where l.phone=farmer and s.actions @> jsonb_build_array(jsonb_build_object('act','farm_lot','lot',photo_lot)));
+  draft:=pg_temp.wa_publish_menu(farmer,'farm','cursor',
+   (select (j->'cursor')::text from private.wa_links l join private.v2_wa_state s on s.user_id=l.user_id,
+    lateral jsonb_array_elements(s.actions) j where l.phone=farmer and j->>'act'='farm' and j?'cursor'));
+ end loop;
+ update private.v2_lots set published=false where id=photo_lot;
+ draft:=pg_temp.wa_publish_menu(farmer,'farm_lot','lot',photo_lot::text);
+ assert draft->>'photo_lot'=photo_lot::text and draft?'buttons';
+ assert draft->>'body' like '%2.5 kg available%Hidden from marketplace';
+ assert public.v2_wa_photo(farmer,photo_lot)=claim->>'path';
+ assert public.v2_wa_photo(buyer,photo_lot) is null;
+ assert public.v2_wa_photo('919000081199',photo_lot) is null;
+ update private.v2_lots set published=true where id=photo_lot;
 
  perform pg_temp.wa_publish_message(farmer,'guide','publish');
  abandoned:=public.v2_wa_claim_publish_photo(abandoned_id,farmer,'png',caption);
