@@ -224,6 +224,15 @@ export function CustomerMarket({uid}:{uid:string}){
   attempt.current=null;
   try{sessionStorage.removeItem(storageKey)}catch{/* Browser storage may be unavailable. */}
  }
+ function finishCheckout(message:string){
+  clearCheckout();
+  setAddress('');
+  setCart(previous=>({...previous,lines:[]}));
+  setCartLoaded(false);
+  setCartSync(null);
+  setTab('orders');
+  setNotice(message);
+ }
  function checkout(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();
   void act(async()=>{
@@ -241,21 +250,16 @@ export function CustomerMarket({uid}:{uid:string}){
    const response=await client().rpc('v2_checkout',{p_request:current.key,p_revision:current.revision,p_address:submittedAddress});
    if(response.error){
     if(response.error.code==='P0001'){
-     clearCheckout();
-     await refreshCart();
      if(response.error.message==='Checkout request conflict'){
-      setTab('orders');
-      setNotice('This checkout was already recorded. Check your orders.');
+      finishCheckout('This checkout was already recorded. Check your orders.');
       return;
      }
+     clearCheckout();
+     await refreshCart();
     }
     throw new Error(response.error.message);
    }
-   clearCheckout();
-   setAddress('');
-   setTab('orders');
-   setNotice('Demo order submitted to your farmers. No money charged.');
-   await refreshCart();
+   finishCheckout('Demo order submitted to your farmers. No money charged.');
   });
  }
  return <section><h1>Fresh from our farmers</h1><p>Shop directly from independent farmers. Quality grades are farmer-declared.</p>

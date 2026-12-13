@@ -26,6 +26,7 @@ let failCatalogueLoad=true;
 let failOrderHistory=false;
 let orderHistoryReads=0;
 let cartReads=0;
+let failCartRead=false;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
@@ -61,12 +62,12 @@ try{
   return send(listings.filter(row=>(!b.p_after||row.lot_id>b.p_after)&&(!b.p_grade||row.declared_grade===b.p_grade)&&
    (row.crop+' '+row.seller_name).toLowerCase().includes(b.p_query.toLowerCase())).slice(0,b.p_limit));
  }
- if(p.endsWith('/rpc/v2_cart')){cartReads++;return send(cart)}
+ if(p.endsWith('/rpc/v2_cart')){cartReads++;return failCartRead?send({message:'Cart connection lost'},503):send(cart)}
  if(p.endsWith('/rpc/v2_cart_set')){const b=req.postDataJSON();if(b.p_revision!==cart.revision)return send({code:'P0001',message:'Cart changed; refresh'},400);const product=products.find(x=>x.lot_id===b.p_lot);assert.ok(product);if(b.p_price!==product.price_paise_per_kg&&b.p_qty)return send({code:'P0001',message:'Stock or price changed; refresh'},400);cart.lines=cart.lines.filter(x=>x.lot_id!==b.p_lot);if(b.p_qty)cart.lines.push({...product,quantity_kg:b.p_qty,quoted_price:b.p_price,current_price:b.p_price,published:true});cart.revision++;return send(null)}
  if(p.endsWith('/rpc/v2_checkout')){
   const b=req.postDataJSON();
   checkoutCalls.push(b);
-  if(checkoutCalls.length>1){assert.deepEqual(b,checkoutCalls[0]);return send('checkout-test');}
+  if(checkoutCalls.length>1){assert.deepEqual(b,checkoutCalls[0]);failCartRead=true;return send('checkout-test');}
   assert.equal(cart.lines.length,2);assert.equal(b.p_revision,cart.revision);assert.equal(b.p_address,'Demo test address');
   assert.equal(cart.lines[0].quantity_kg,1.5);
   orders=cart.lines.map((x,i)=>({id:'order-'+(i+1),created_at:demoTime,order_support_available:true,status:i===0?'pending':'arrived',seller_name:x.seller_name,address:b.p_address,gross_paise:x.quantity_kg*x.quoted_price,farmer_paise:x.quantity_kg*x.quoted_price,platform_paise:0,payment_status:'simulated_paid',lines:[{id:'line-'+i,crop:x.crop,quantity_kg:x.quantity_kg,gross_paise:x.quantity_kg*x.quoted_price,stars:null}]}));
@@ -276,6 +277,17 @@ try{
  await page.getByRole('heading',{name:'My direct orders'}).waitFor();
  await page.getByRole('heading',{name:/Order #order-1/}).waitFor();
  assert.equal(checkoutCalls.length,2);assert.equal(orders.length,2);
+ await page.getByText('Demo order submitted to your farmers. No money charged.').waitFor();
+ await page.getByRole('button',{name:'Marketplace',exact:true}).waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent==='Marketplace'&&!button.disabled));
+ assert.equal(await page.getByRole('alert').count(),0,'A saved order must not surface an unrelated cart error');
+ await page.getByRole('button',{name:'Cart',exact:true}).click();
+ await page.getByRole('alert').filter({hasText:'Cart connection lost'}).waitFor({timeout:5000});
+ assert.equal(await page.getByRole('button',{name:'Confirm demo order',exact:true}).count(),0);
+ failCartRead=false;
+ await page.getByRole('button',{name:'Refresh cart'}).click();
+ await page.getByText('Your cart is empty.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'My orders',exact:true}).click();
  assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),storageKey),null);
  await page.getByRole('button',{name:'Older orders',exact:true}).click();
  await page.getByRole('heading',{name:'Order #old-23 · Earlier farm'}).waitFor();
