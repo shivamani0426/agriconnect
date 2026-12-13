@@ -55,6 +55,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261213142545_v2_whatsapp_cart_previous_page.sql
 \ir ../../supabase/releases/v2/20261213143130_v2_stale_order_resolution.sql
 \ir ../../supabase/releases/v2/20261213143530_v2_harvest_calendar.sql
+\ir ../../supabase/releases/v2/20261213144530_v2_whatsapp_order_history_navigation.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
@@ -495,6 +496,7 @@ reset role;
 \ir v2-whatsapp-delivery-timeline.sql
 \ir v2-whatsapp-checkout-receipt.sql
 \ir v2-whatsapp-cart-conflicts.sql
+\ir v2-whatsapp-order-history.sql
 \ir v2-cross-channel-journey.sql
 \ir v2-web-photo-cleanup.sql
 \if :{?restore_rehearsal}
