@@ -40,6 +40,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261212162935_v2_order_empty_lines.sql
 \ir ../../supabase/releases/v2/20261212183930_v2_harvest_date_ist.sql
 \ir ../../supabase/releases/v2/20261212192317_v2_whatsapp_farmer_inventory.sql
+\ir ../../supabase/releases/v2/20261213032500_v2_whatsapp_order_items.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
