@@ -35,6 +35,10 @@ seller profile on the web. The farmer chooses **Publish produce**, sends
 JPG, PNG, or WebP produce photo, then confirms the preview. Expiring drafts
 use the same seller and stock rules as the web dashboard. The relay worker
 cleans up abandoned private photo uploads.
+From **My inventory**, a farmer can open a listing, choose **Manage listing**,
+then change the price or hide or show the crop in WhatsApp. Each change needs
+confirmation. If the listing changed in the meantime, the chat shows its
+current settings and the farmer can try again.
 New web photo uploads expire after one day if they are still unattached. The
 same worker deletes expired uploads through the Storage API.
 After an interrupted web publication, the farmer can resume the same request
