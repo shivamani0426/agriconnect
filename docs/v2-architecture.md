@@ -39,9 +39,12 @@ An approved linked farmer can create or update their public farm name from
 **Seller profile** in WhatsApp. First-time farmers can also set their name
 when they choose **Publish produce**. The farmer sends
 `crop | kg | ₹/kg | grade | YYYY-MM-DD` as text or as the caption of a
-JPG, PNG, or WebP produce photo, then confirms the preview. Expiring drafts
+JPG or PNG produce photo, then confirms the preview with the uploaded image
+inside the WhatsApp message. Expiring drafts
 use the same seller and stock rules as the web dashboard. The relay worker
 cleans up abandoned private photo uploads.
+The web dashboard accepts WebP uploads and converts them to JPEG before
+publication so the same photo can appear in WhatsApp crop cards.
 From **My inventory**, a farmer can open a listing, choose **Manage listing**,
 then change the price or hide or show the crop in WhatsApp. Each change needs
 confirmation. If the listing changed in the meantime, the chat shows its

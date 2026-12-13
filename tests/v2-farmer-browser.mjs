@@ -19,7 +19,9 @@ try{
  browser=await chromium.launch({headless:true});
  const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
  await page.clock.setFixedTime(new Date('2026-12-12T18:37:00Z'));
- const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
+ const jpeg=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]);
+ const webp=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/webp'));
+ assert.match(webp,/^data:image\/webp;base64,/);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(s=>localStorage.setItem('sb-v2-test-auth-token',JSON.stringify(s)),session);
  await page.route(host+'/**',async route=>{
@@ -65,6 +67,8 @@ try{
   if(p.startsWith('/storage/v1/object/v2-produce-photos/')){
    assert.equal(req.method(),'POST');
    assert.equal(req.headers()['x-upsert'],'false');
+   assert.ok(req.postDataBuffer().includes(Buffer.from('Content-Type: image/jpeg')));
+   assert.ok(req.postDataBuffer().includes(Buffer.from([255,216,255])));
    const path=p.slice('/storage/v1/object/v2-produce-photos/'.length);
    uploads.push(path);
    return send({Key:'v2-produce-photos/'+path});
@@ -72,7 +76,7 @@ try{
   if(p.startsWith('/storage/v1/object/sign/v2-produce-photos/')){
    assert.equal(p,'/storage/v1/object/sign/v2-produce-photos/'+uploads[0]);
    if(req.method()==='POST')return send({signedURL:p.slice('/storage/v1'.length)+'?token=farmer-photo'});
-   return route.fulfill({status:200,contentType:'image/png',body:Buffer.from(png,'base64')});
+   return route.fulfill({status:200,contentType:'image/jpeg',body:Buffer.from(jpeg,'base64')});
   }
   if(p.endsWith('/rpc/v2_publish_lot')){
    const b=req.postDataJSON();attempts.push(b);
@@ -116,7 +120,7 @@ try{
  assert.deepEqual(uploads,[]);
  assert.deepEqual(attempts,[]);
  assert.deepEqual(photoDrafts,[]);
- await photoInput.setInputFiles({...file,buffer:Buffer.from(png,'base64')});
+ await photoInput.setInputFiles({name:'tomatoes.webp',mimeType:'image/webp',buffer:Buffer.from(webp.split(',')[1],'base64')});
  expireNextPhotoDraft=true;
  await page.getByRole('button',{name:'Publish directly'}).click();
  await page.getByRole('alert').filter({hasText:'The photo upload expired'}).waitFor();
@@ -136,7 +140,7 @@ try{
  await page.getByRole('heading',{name:'My inventory',exact:true}).waitFor();
  assert.equal(attempts.length,3);
  assert.deepEqual(attempts,[saved.details,saved.details,saved.details]);
- assert.deepEqual(uploads,[sid+'/'+attempts[0].p_request+'.png']);
+ assert.deepEqual(uploads,[sid+'/'+attempts[0].p_request+'.jpg']);
  assert.notEqual(photoDrafts[0],uploads[0]);
  assert.deepEqual(photoDrafts.slice(1),[uploads[0],uploads[0],uploads[0]]);
  assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),storageKey),null);

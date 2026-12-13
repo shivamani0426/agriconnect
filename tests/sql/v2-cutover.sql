@@ -47,6 +47,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261213042815_v2_whatsapp_farmer_profile.sql
 \ir ../../supabase/releases/v2/20261213043533_v2_whatsapp_farmer_rankings.sql
 \ir ../../supabase/releases/v2/20261213044121_v2_whatsapp_delivery_timeline.sql
+\ir ../../supabase/releases/v2/20261213045359_v2_whatsapp_crop_photo_preview.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;

@@ -51,6 +51,8 @@ begin
  assert current_date<>india_today;
  assert not has_function_privilege('authenticated','public.v2_wa_claim_publish_photo(text,text,text,text)','EXECUTE');
  assert has_function_privilege('service_role','public.v2_wa_claim_publish_photo(text,text,text,text)','EXECUTE');
+ assert has_function_privilege('service_role','public.v2_wa_draft_photo(text,text)','EXECUTE');
+ assert not has_function_privilege('authenticated','public.v2_wa_draft_photo(text,text)','EXECUTE');
  assert not has_table_privilege('authenticated','private.v2_wa_publish_photos','SELECT');
  assert private.v2_wa_produce_details('Parsnip | 1 | 2 | A | 2026-02-30') is null;
  assert private.v2_wa_produce_details('Parsnip | 1 | 2 | A | '||(india_today+1)) is null;
@@ -83,15 +85,20 @@ begin
  assert not public.v2_wa_publish_photo_permitted(photo_id,buyer);
  assert public.v2_wa_claim_publish_photo(photo_id,farmer,'png',caption)->>'state'='busy';
  insert into storage.objects(bucket_id,name) values('v2-produce-photos',claim->>'path');
+ assert public.v2_wa_draft_photo(farmer,photo_id) is null;
  assert public.v2_wa_prepare(photo_id,farmer,'publish_photo','');
  assert not public.v2_wa_prepare(photo_id,farmer,'publish_photo','');
  assert not exists(select 1 from private.v2_lots where crop='Turnips');
  select o.reply into strict draft from private.wa_relay_outbox o where o.message_hash=photo_id;
  assert draft->>'body' like '%Photo attached.%';
+ assert draft->>'photo_draft'=photo_id;
+ assert public.v2_wa_draft_photo(farmer,photo_id)=claim->>'path';
+ assert public.v2_wa_draft_photo(buyer,photo_id) is null;
  assert pg_temp.wa_publish_message(farmer,'button',draft->'buttons'->0->>'id')->>'body' like 'Produce published%';
  assert (select count(*)=1 from private.v2_lots where crop='Turnips' and total_kg=2.5
   and price_paise_per_kg=3550 and photo_path=claim->>'path' and harvest_date=india_today);
  assert not exists(select 1 from private.v2_wa_publish_photos where message_hash=photo_id);
+ assert public.v2_wa_draft_photo(farmer,photo_id) is null;
  select id into strict photo_lot from private.v2_lots where photo_path=claim->>'path';
  assert public.v2_wa_photo(buyer,photo_lot)=claim->>'path';
  perform pg_temp.wa_publish_message(buyer,'guide','HI');
