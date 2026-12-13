@@ -53,6 +53,13 @@ function OrderActivity({order,current}:{order:Order;current:number}){
   })}
  </ol>;
 }
+function DeliveryTimeline({order,current,initiallyOpen}:{order:Order;current:number;initiallyOpen:boolean}){
+ const [open,setOpen]=useState(initiallyOpen);
+ return <details className="order-tracking-timeline" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
+  <summary>Delivery timeline</summary>
+  <OrderActivity order={order} current={current}/>
+ </details>;
+}
 // The database stores whole grams and rounds each line to the nearest paise.
 const grams=(kg:number)=>Math.round(kg*1000);
 function linePaise(line:Line){
@@ -371,9 +378,7 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
  </div>}
    </div>
    <div className="order-tracking-side">
-    {(stage||o.status==='cancelled')&&<details className="order-tracking-timeline" open={index===0}>
-     <summary>Delivery timeline</summary><OrderActivity order={o} current={step}/>
-    </details>}
+    {(stage||o.status==='cancelled')&&<DeliveryTimeline order={o} current={step} initiallyOpen={index===0}/>}
     <div className="order-tracking-facts">
      <span>Total</span><strong>{money(o.gross_paise)}</strong>
      {farmer&&<><span>Farmer share</span><strong>{money(o.farmer_paise)}</strong></>}
