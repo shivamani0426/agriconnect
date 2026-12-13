@@ -61,6 +61,9 @@ the customer and selling farmer, with a record of each action. Resolving
 an issue does not adjust inventory, order history, or simulated payments.
 Rankings exclude orders with unresolved issues, and each verified buyer
 contributes one equal-weight average per farmer.
+WhatsApp customers can open **Farmer rankings** to view the same top-selling
+and top-rated lists as the website. Opening a ranked farmer shows that
+farmer's available listings with the usual search and grade filters.
 
 The proposed platform-operator role was retired in favor of direct order
 support between the customer and the selling farmer. Application roles cannot
