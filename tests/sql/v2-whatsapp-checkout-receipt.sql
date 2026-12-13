@@ -9,8 +9,8 @@ declare
  actor uuid;
  farm uuid;
  lot uuid;
- checkout_id uuid;
- order_id uuid;
+ placed_checkout uuid;
+ placed_order uuid;
  revision bigint;
  reply jsonb;
  confirm_id text;
@@ -40,22 +40,22 @@ begin
  assert (reply->>'body') like 'Demo order placed%Demo total · ₹225.00%No money was charged.%';
  assert strpos(reply->>'body',fixture_address)=0;
  assert jsonb_array_length(reply->'list')=6;
- select c.id into strict checkout_id from private.v2_checkouts c where c.customer_id=buyer_id and c.address=fixture_address;
- assert (select count(*)=5 and sum(gross_paise)=22500 from private.v2_orders o where o.checkout_id=checkout_id);
- select o.id,'#'||left(o.id::text,8) into strict order_id,receipt_ref
- from private.v2_orders o where o.checkout_id=checkout_id order by o.id offset 4 limit 1;
+ select c.id into strict placed_checkout from private.v2_checkouts c where c.customer_id=buyer_id and c.address=fixture_address;
+ assert (select count(*)=5 and sum(gross_paise)=22500 from private.v2_orders o where o.checkout_id=placed_checkout);
+ select o.id,'#'||left(o.id::text,8) into strict placed_order,receipt_ref
+ from private.v2_orders o where o.checkout_id=placed_checkout order by o.id offset 4 limit 1;
 
  reply:=pg_temp.wa_publish_menu(buyer,'checkout_receipt','offset','4');
  assert (reply->>'body') like '%'||receipt_ref||'%₹45.00';
  assert reply->'list' @> '[{"title":"Previous page"},{"title":"My orders"}]'::jsonb;
- reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_id::text);
+ reply:=pg_temp.wa_publish_menu(buyer,'order','order',placed_order::text);
  assert (reply->>'body') like '%'||receipt_ref||'%';
  perform pg_temp.wa_publish_message(buyer,'button',confirm_id);
  assert (select count(*)=1 from private.v2_checkouts c where c.customer_id=buyer_id and c.address=fixture_address);
 
  perform set_config('request.jwt.claim.sub',other_id::text,true);
  begin
-  perform private.v2_wa_checkout_receipt(other_id,'en',checkout_id);
+  perform private.v2_wa_checkout_receipt(other_id,'en',placed_checkout);
   raise exception 'Foreign checkout receipt was exposed';
  exception when raise_exception then
   if sqlerrm<>'Checkout unavailable' then raise; end if;
