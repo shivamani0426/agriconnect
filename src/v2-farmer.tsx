@@ -171,6 +171,12 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   // Once the publish request can be sent, keep the exact request and uploaded path for this tab.
   try{sessionStorage.setItem(storageKey,JSON.stringify(intent))}catch{/* In-memory retries still work. */}
   const {error}=await client().rpc('v2_publish_lot',intent.details);
+  if(error?.code==='P0001'&&['Invalid produce details','Photo unavailable'].includes(error.message)){
+   clearPublication();
+   throw new Error(error.message==='Photo unavailable'
+    ?'The photo could not be attached. Choose a photo again or publish without one.'
+    :'The produce details were rejected. Check them and try again.');
+  }
   checkPublicationError(error);
   clearPublication();
   if(mounted.current){
