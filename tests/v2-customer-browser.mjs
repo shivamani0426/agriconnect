@@ -27,6 +27,9 @@ let failOrderHistory=false;
 let orderHistoryReads=0;
 let cartReads=0;
 let failCartRead=false;
+let waStatus={status:'unlinked'};
+let linkingAttempts=0;
+const linkingCodes=['11111111-0000-4000-8000-000000000001','11111111-0000-4000-8000-000000000002'];
 try{
  for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{}await new Promise(r=>setTimeout(r,200))}
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
@@ -41,7 +44,12 @@ try{
  if(p==='/auth/v1/user')return send(user);
  if(p==='/auth/v1/logout')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'}});
  if(p.endsWith('/profiles'))return send({display_name:'Buyer',account_role:'customer'});
- if(p.endsWith('/rpc/wa_status'))return send({status:'unlinked'});
+ if(p.endsWith('/rpc/wa_status'))return send(waStatus);
+ if(p.endsWith('/rpc/wa_begin')){
+  const expires_at=new Date(Date.now()+600000+linkingAttempts*15_000).toISOString();
+  waStatus={status:'pending',last4:'0001',expires_at};
+  return send({code:linkingCodes[linkingAttempts++],expires_at});
+ }
  if(p.endsWith('/rpc/v2_photo_path')){
   assert.deepEqual(req.postDataJSON(),{p_id:'lot-20'});
   photoLookups++;
@@ -372,6 +380,20 @@ try{
  orders[1].status='delivered';
  await page.evaluate(()=>{delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'))});
  await arrivedOrder.getByText('You confirmed receipt.',{exact:true}).waitFor();
+ const linking=page.getByRole('heading',{name:'WhatsApp account'}).locator('..');
+ await linking.getByLabel('WhatsApp phone number (with country code)').fill('919000000001');
+ await linking.getByRole('checkbox').check();
+ await linking.getByRole('button',{name:'Generate linking code'}).click();
+ await linking.getByText('LINK '+linkingCodes[0],{exact:true}).waitFor();
+ waStatus={...waStatus,expires_at:new Date(Date.parse(waStatus.expires_at)+30_000).toISOString()};
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await linking.getByText('LINK '+linkingCodes[0],{exact:true}).waitFor({state:'detached',timeout:5000});
+ await linking.getByRole('button',{name:'Generate linking code'}).click();
+ await linking.getByText('LINK '+linkingCodes[1],{exact:true}).waitFor();
+ waStatus={status:'linked',last4:'0001'};
+ await page.clock.fastForward(6_000);
+ await linking.getByText('Linked · number ending 0001',{exact:true}).waitFor({timeout:5000});
+ assert.equal(await linking.locator('code').count(),0);
  await page.setViewportSize({width:390,height:500});
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await page.waitForFunction(()=>window.scrollY>0);
