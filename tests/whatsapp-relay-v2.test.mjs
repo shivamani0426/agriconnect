@@ -88,6 +88,27 @@ test('crop details render a private photo inside the WhatsApp message',async()=>
  });
  assert.equal(await relay.process(phone,job.id),true);
 });
+test('a farmer publication preview resolves the draft photo for its recipient',async()=>{
+ const id='d'.repeat(64);
+ const imageLink='https://storage.example.invalid/sign/draft.jpg?token=test';
+ const job={id,attempt:1,reply:{...button,body:'Check the crop details',photo_draft:id}};
+ const relay=createRelay({
+  env:key=>key==='WA_DIRECT_MARKET_ENABLED'?'true':env(key),
+  rpc:async name=>name==='wa_relay_take'?job:null,
+  resolvePhoto:async()=>assert.fail('Unpublished photos must use draft authorization'),
+  resolveDraftPhoto:async(recipient,draft)=>{
+   assert.equal(recipient,phone);
+   assert.equal(draft,id);
+   return imageLink;
+  },
+  fetcher:async(_url,opts)=>{
+   const message=JSON.parse(opts.body);
+   assert.equal(message.interactive.header.image.link,imageLink);
+   return Response.json({messages:[{id:'wamid.draft-preview'}]});
+  }
+ });
+ assert.equal(await relay.process(phone,id),true);
+});
 test('worker refuses disabled or non-allowlisted recipients; token checks are read-only',async()=>{
  let n=0;const relay=createRelay({env:k=>k==='WA_RELAY_V2_ENABLED'?'false':env(k),rpc:async()=>n++,fetcher:async()=>n++});
  assert.equal(await relay.process(phone),false);assert.equal((await relay.drain()).enabled,false);assert.equal(n,0);

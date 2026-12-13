@@ -65,9 +65,7 @@ async function rpc(name:string,body:Record<string,unknown>){
  if(!r.ok)throw new Error('Relay database operation failed');
  const data=await r.text();return data?JSON.parse(data):null;
 }
-async function resolvePhoto(phone:string,lot:string){
- if(!/^[0-9a-f-]{36}$/.test(lot))return null;
- const path=await rpc('v2_wa_photo',{p_phone:phone,p_lot:lot});
+async function signProducePhoto(path:unknown){
  if(typeof path!=='string'||!(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png)$/.test(path)))return null;
  const root=new URL(env('SUPABASE_URL')!);
  if(root.protocol!=='https:')return null;
@@ -79,7 +77,15 @@ async function resolvePhoto(phone:string,lot:string){
  if(signed.origin!==root.origin||signed.pathname!=='/storage/v1'+object||!signed.searchParams.get('token'))return null;
  return signed.href;
 }
-const relay=createRelay({env,rpc,resolvePhoto,report:(event:string)=>console.info(event)});
+async function resolvePhoto(phone:string,lot:string){
+ if(!/^[0-9a-f-]{36}$/.test(lot))return null;
+ return signProducePhoto(await rpc('v2_wa_photo',{p_phone:phone,p_lot:lot}));
+}
+async function resolveDraftPhoto(phone:string,draft:string){
+ if(!/^[a-f0-9]{64}$/.test(draft))return null;
+ return signProducePhoto(await rpc('v2_wa_draft_photo',{p_phone:phone,p_message:draft}));
+}
+const relay=createRelay({env,rpc,resolvePhoto,resolveDraftPhoto,report:(event:string)=>console.info(event)});
 async function defer(task:Promise<unknown>){
  if(typeof EdgeRuntime!=='undefined')EdgeRuntime.waitUntil(task);else await task;
 }

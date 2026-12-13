@@ -59,7 +59,7 @@ export async function checkToken({token,phoneId=PHONE_ID,fetcher=fetch}){
   return rejection(r.status,code);
  }catch{return 'unreachable';}
 }
-export function createRelay({env,rpc,fetcher=fetch,now=()=>Date.now(),report=()=>{},resolvePhoto=async()=>null}){
+export function createRelay({env,rpc,fetcher=fetch,now=()=>Date.now(),report=()=>{},resolvePhoto=async()=>null,resolveDraftPhoto=async()=>null}){
  const enabled=()=>env('WA_TEST_REPLIES_ENABLED')==='true'&&env('WA_RELAY_V2_ENABLED')==='true';
  const canSend=phone=>enabled()&&allowedRecipients(env).includes(phone);
  async function process(phone,id=null){
@@ -70,7 +70,12 @@ export function createRelay({env,rpc,fetcher=fetch,now=()=>Date.now(),report=()=
   const start=now();
   // Recheck flags and allowlist on every attempt; never use a recipient from a stored arbitrary payload.
   let imageLink=null;
-  if(q.reply?.photo_lot&&env('WA_DIRECT_MARKET_ENABLED')==='true'){try{imageLink=await resolvePhoto(phone,q.reply.photo_lot)}catch{report('wa_direct_photo_unavailable')}}
+  if(env('WA_DIRECT_MARKET_ENABLED')==='true'){
+   try{
+    if(q.reply?.photo_draft)imageLink=await resolveDraftPhoto(phone,q.reply.photo_draft);
+    else if(q.reply?.photo_lot)imageLink=await resolvePhoto(phone,q.reply.photo_lot);
+   }catch{report('wa_direct_photo_unavailable')}
+  }
   const current=resolveSender(env);
   const result=canSend(phone)&&current?.phoneId===sender.phoneId&&current?.wabaId===sender.wabaId?await sendOnce({token:env('WA_ACCESS_TOKEN'),phoneId:sender.phoneId,to:phone,reply:q.reply,imageLink,fetcher,report}):{state:'rejected'};
   const elapsed=Math.min(120000,Math.max(0,Math.round(now()-start)));

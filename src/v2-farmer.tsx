@@ -38,7 +38,7 @@ function restorePublication(storageKey:string):SavedPublication|null{
   return {sellerId:saved.sellerId,details:{p_request,p_crop,p_grade,p_date,p_price,p_quantity,p_photo}};
  }catch{return null}
 }
-async function validatePhoto(file:File){
+async function prepareUploadPhoto(file:File){
  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
  const matchesType=file.type==='image/jpeg'?[255,216,255].every((value,i)=>bytes[i]===value):
   file.type==='image/png'?[137,80,78,71,13,10,26,10].every((value,i)=>bytes[i]===value):
@@ -48,9 +48,23 @@ async function validatePhoto(file:File){
  try{
   const image=new Image();
   image.src=url;
-  await image.decode();
- }catch{
-  throw new Error('This photo could not be opened. Choose another image.');
+  await image.decode().catch(()=>{throw new Error('This photo could not be opened. Choose another image.');});
+  if(file.type!=='image/webp')return file;
+  // WhatsApp image cards accept JPEG or PNG. Keep WebP as an input format.
+  const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+  const context=canvas.getContext('2d',{alpha:false});
+  if(!context)throw new Error('Could not prepare the WebP photo');
+  context.fillStyle='#fff';
+  context.fillRect(0,0,canvas.width,canvas.height);
+  context.drawImage(image,0,0,canvas.width,canvas.height);
+  const converted=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',0.88));
+  if(!converted||converted.type!=='image/jpeg'||!converted.size||converted.size>5242880){
+   throw new Error('Could not prepare the WebP photo');
+  }
+  return new File([converted],'crop-photo.jpg',{type:converted.type});
  }finally{
   URL.revokeObjectURL(url);
  }
@@ -59,7 +73,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  const [seller,setSeller]=useState<Seller|null>(null),[lots,setLots]=useState<Lot[]>([]),[busy,setBusy]=useState(false),[loadState,setLoadState]=useState<'loading'|'ready'|'failed'>('loading'),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [section,setSection]=useState<'publish'|'inventory'|'orders'>('publish');
  const mounted=useRef(false),lock=useRef(false);
- const draft=useRef<{signature:string;request:string;path:string|null;uploaded:boolean;file:File|null}|null>(null);
+ const draft=useRef<{signature:string;request:string;path:string|null;uploaded:boolean;file:File|null;uploadFile:File|null}|null>(null);
  const [photo,setPhoto]=useState<File|null>(null);
  const storageKey='agriconnect:publication:'+uid;
  const [savedPublication,setSavedPublication]=useState(()=>restorePublication(storageKey));
@@ -133,22 +147,23 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   if(draft.current&&(draft.current.signature!==signature||draft.current.file!==file)){setError('Resolve your previous publication attempt before changing details. Retry with the original details.');return}
   void act(async()=>{
    if(!draft.current){
-    if(file)await validatePhoto(file);
+    const uploadFile=file?await prepareUploadPhoto(file):null;
     await assertSession();
     const request=crypto.randomUUID();
-    const ext=file?photoExtensions[file.type]:null;
-    draft.current={signature,request,path:ext?seller.id+'/'+request+'.'+ext:null,uploaded:false,file};
+    const ext=uploadFile?photoExtensions[uploadFile.type]:null;
+    draft.current={signature,request,path:ext?seller.id+'/'+request+'.'+ext:null,uploaded:false,file,uploadFile};
    }
    const attempt=draft.current;
-   if(file&&attempt.path)await preparePhoto(attempt.request,attempt.path);
-   if(file&&attempt.path&&!attempt.uploaded){
+   const {uploadFile}=attempt;
+   if(uploadFile&&attempt.path)await preparePhoto(attempt.request,attempt.path);
+   if(uploadFile&&attempt.path&&!attempt.uploaded){
     const bucket=client().storage.from('v2-produce-photos');
-    const {error:uploadError}=await bucket.upload(attempt.path,file,{contentType:file.type,upsert:false});
+    const {error:uploadError}=await bucket.upload(attempt.path,uploadFile,{contentType:uploadFile.type,upsert:false});
     if(uploadError){
      // An ambiguous upload can have succeeded; confirm the existing immutable object.
      const {data,error:readError}=await bucket.download(attempt.path);
-     const original=new Uint8Array(await file.arrayBuffer());
-     if(readError||!data||data.size!==file.size||!new Uint8Array(await data.arrayBuffer()).every((b,i)=>b===original[i]))throw new Error('Photo upload not confirmed. Retry with the same file.');
+     const original=new Uint8Array(await uploadFile.arrayBuffer());
+     if(readError||!data||data.size!==uploadFile.size||!new Uint8Array(await data.arrayBuffer()).every((b,i)=>b===original[i]))throw new Error('Photo upload not confirmed. Retry with the same file.');
     }
     attempt.uploaded=true;
    }
