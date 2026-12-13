@@ -85,7 +85,7 @@ try{
   return send([...orders,...oldOrders].filter(o=>!b.p_before||o.created_at<b.p_before||
    (o.created_at===b.p_before&&o.id>b.p_after_id)).slice(0,b.p_limit));
  }
- if(p.endsWith('/rpc/v2_transition')){const b=req.postDataJSON();assert.equal(b.p_next,'cancelled');const o=orders.find(x=>x.id===b.p_order);assert.ok(o);o.status='cancelled';o.payment_status='simulated_refunded';return send(null)}
+ if(p.endsWith('/rpc/v2_transition')){const b=req.postDataJSON();assert.equal(b.p_next,'cancelled');const o=orders.find(x=>x.id===b.p_order);assert.ok(o);if(!['pending','accepted'].includes(o.status))return send({code:'P0001',message:'Transition not permitted'},400);o.status='cancelled';o.payment_status='simulated_refunded';return send(null)}
  if(p.endsWith('/rpc/v2_open_order_dispute')){
   const b=req.postDataJSON();
   assert.deepEqual(b,{p_order:'order-2',p_category:'not_received',p_details:'The produce did not arrive.'});
@@ -297,6 +297,16 @@ try{
  assert.equal(orderHistoryReads,readsOnOlderPage,'Older order pages should stay in place without polling');
  await page.getByRole('button',{name:'Newer orders',exact:true}).click();
  await page.getByRole('heading',{name:/Order #order-1/}).waitFor();
+ const staleOrder=page.locator('article').filter({has:page.getByRole('heading',{name:/Order #order-1/})});
+ orders[0].status='packed';
+ page.once('dialog',d=>d.accept());
+ await staleOrder.getByRole('button',{name:'Cancel order',exact:true}).click();
+ await page.getByRole('alert').filter({hasText:'This order changed before your update'}).waitFor({timeout:5000});
+ assert.equal(await staleOrder.getByRole('button',{name:'Cancel order',exact:true}).count(),0);
+ assert.equal(await staleOrder.locator('[data-order-status]').innerText(),'Packed');
+ assert.equal(orders[0].payment_status,'simulated_paid');
+ orders[0].status='pending';
+ await page.getByRole('button',{name:'Refresh orders',exact:true}).click();
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Cancel order',exact:true}).first().click();
  const cancelledOrder=page.locator('article').filter({has:page.getByRole('heading',{name:/Order #order-1/})});

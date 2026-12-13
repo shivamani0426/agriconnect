@@ -335,7 +335,25 @@ export function DirectOrders({uid,farmer}:{uid:string;farmer:boolean}){
    window.removeEventListener('online',checkForUpdates);
   };
  },[uid,farmer,busy,ordersLoaded,showingNewest]);
- function transition(id:string,next:string){void act(async()=>{await rpc('v2_transition',{p_order:id,p_next:next});await refresh();setNotice('Order updated.')})}
+ function transition(id:string,next:string){
+  void act(async()=>{
+   const {error}=await client().rpc('v2_transition',{p_order:id,p_next:next});
+   if(error){
+    if(error.code==='P0001'&&[
+     'Transition not permitted',
+     'Receipt is on hold while this order dispute is open',
+     'Order unavailable'
+    ].includes(error.message)){
+     try{await showPage(cursors)}
+     catch{throw new Error('This order changed before your update. Use Refresh orders to see its latest status.')}
+     throw new Error('This order changed before your update. Review its latest status below.');
+    }
+    throw new Error(error.message);
+   }
+   setNotice('Order updated.');
+   await refresh();
+  });
+ }
  function respondToIssue(event:React.FormEvent<HTMLFormElement>,orderId:string){
   event.preventDefault();
   const response=new FormData(event.currentTarget).get('response');
