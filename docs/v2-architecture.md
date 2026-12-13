@@ -46,7 +46,10 @@ from the same tab after reloading. The tab saves the request and uploaded photo
 path until confirmation, and the database returns the existing listing if the
 first request already succeeded.
 
-After dispatch, a customer can report an issue from the web order history.
+After dispatch, a customer can report an issue from order history on the web
+or in WhatsApp. In the chat, open the order and choose **Report an issue** or
+**Order support**. Farmers can reply there and customers can accept the reply
+or ask for another.
 Only the farmer for that order can respond, and the customer can accept
 the response or request another. Pending issues pause receipt and rating
 actions across web and WhatsApp. The issue and response are visible to
