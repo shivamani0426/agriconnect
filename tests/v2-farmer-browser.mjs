@@ -8,6 +8,7 @@ const user={id:uid,aud:'authenticated',role:'authenticated',email:'test@example.
 const token=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'mock-signature'].join('.');
 const session={access_token:token,refresh_token:'mock-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user};
 let inventoryReads=0;
+let failInventoryRead=false;
 let browser,seller=null,lots=[],attempts=[],uploads=[],photoDrafts=[],legacyCalls=[];
 let expireNextPhotoDraft=false;
 let accountRole='manager';
@@ -53,7 +54,7 @@ try{
    if(failWorkspaceLoad){failWorkspaceLoad=false;return send({message:'Network issue'},503)}
    return send(seller?[seller]:[]);
   }
-  if(p.endsWith('/rpc/v2_my_inventory')){inventoryReads++;return send(lots)}
+  if(p.endsWith('/rpc/v2_my_inventory')){inventoryReads++;return failInventoryRead?send({message:"Inventory connection lost"},503):send(lots)}
   if(p.endsWith('/rpc/v2_register_seller')){seller={id:sid,display_name:req.postDataJSON().p_name};return send(sid)}
   if(p.endsWith('/rpc/v2_begin_web_photo')){
    const {p_request,p_extension}=req.postDataJSON();
@@ -84,12 +85,13 @@ try{
    if(!lots.length)lots=[{lot_id:lid,crop:b.p_crop,grade:b.p_grade,harvest_date:b.p_date,price_paise_per_kg:b.p_price,total_kg:b.p_quantity,available_kg:b.p_quantity,reserved_kg:0,delivered_kg:0,published:true,photo_path:b.p_photo}];
    assert.deepEqual(b,attempts[0]);
    if(attempts.length<=2)return route.abort('failed');
+   failInventoryRead=true;
    return send(lid);
   }
   if(p.endsWith('/rpc/v2_save_listing')){
    const b=req.postDataJSON();assert.equal(b.p_id,lid);
    if(b.p_old_price!==lots[0].price_paise_per_kg||b.p_old_published!==lots[0].published)return send(false);
-   lots[0].price_paise_per_kg=b.p_price;lots[0].published=b.p_published;return send(true);
+   lots[0].price_paise_per_kg=b.p_price;lots[0].published=b.p_published;failInventoryRead=true;return send(true);
   }
   legacyCalls.push(p);return send([]);
  });
@@ -152,6 +154,11 @@ try{
  assert.equal(attempts[0].p_photo,uploads[0]);
  assert.equal(attempts[1].p_photo,uploads[0]);
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'My inventory',exact:true})}).last();
+ await page.getByText('Produce published directly to the marketplace.',{exact:true}).waitFor();
+ await inventory.getByText('Could not check for inventory updates. Use Refresh to try again.').waitFor({timeout:5000});
+ assert.equal(await page.getByRole('alert').count(),0,'A confirmed publication must not show an inventory load error');
+ failInventoryRead=false;
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
  const inventoryPhoto=inventory.getByRole('img',{name:'Tomatoes produce photo'});
  await inventoryPhoto.scrollIntoViewIfNeeded();
  await page.waitForFunction(()=>document.querySelector('img[alt="Tomatoes produce photo"]')?.naturalWidth>0);
@@ -171,6 +178,10 @@ try{
  await inventory.getByLabel('Visible in marketplace').uncheck();
  await inventory.getByRole('button',{name:'Save listing'}).click();
  await page.getByText('Listing updated.',{exact:true}).waitFor();
+ await inventory.getByText('Could not check for inventory updates. Use Refresh to try again.').waitFor({timeout:5000});
+ assert.equal(await page.getByRole('alert').count(),0,'A confirmed save must not show an inventory load error');
+ assert.equal(await inventory.getByLabel('Price (₹/kg)').inputValue(),'32');
+ failInventoryRead=false;
  assert.equal(lots[0].price_paise_per_kg,3200);assert.equal(lots[0].published,false);
  assert.equal(await inventoryPhoto.isVisible(),true);
  Object.assign(lots[0],{price_paise_per_kg:3950,published:true,available_kg:3.25});

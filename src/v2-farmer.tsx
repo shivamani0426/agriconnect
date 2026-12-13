@@ -84,6 +84,10 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   const [s,l]=await Promise.all([result(client().rpc('v2_my_seller')),result(client().rpc('v2_my_inventory'))]);
   if(mounted.current){setSeller((s as Seller[]|null)?.[0]??null);setLots((l??[]) as Lot[]);setLoadState('ready');setInventorySyncDelayed(false)}
  }
+ async function refreshAfterSave(){
+  try{await refresh()}
+  catch{if(mounted.current)setInventorySyncDelayed(true)}
+ }
  async function loadWorkspace(){
   try{await refresh()}catch{
    if(mounted.current)setLoadState('failed');
@@ -171,7 +175,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   clearPublication();
   if(mounted.current){
    form?.reset();setPhoto(null);setSection('inventory');setNotice('Produce published directly to the marketplace.');
-   await refresh();
+   await refreshAfterSave();
   }
  }
  function resumePublication(){
@@ -218,15 +222,22 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
  function changeListing(e:React.FormEvent<HTMLFormElement>,lot:Lot){
   e.preventDefault();const fd=new FormData(e.currentTarget);const price=Math.round(Number(fd.get('price'))*100);
   if(!Number.isSafeInteger(price)||price<1||price>2147483647){setError('Enter a valid positive price.');return}
+  const published=fd.get('published')==='yes';
   void act(async()=>{
    const saved=await result(client().rpc('v2_save_listing',{
-    p_id:lot.lot_id,p_price:price,p_published:fd.get('published')==='yes',
+    p_id:lot.lot_id,p_price:price,p_published:published,
     p_old_price:lot.price_paise_per_kg,p_old_published:lot.published
    }));
    if(!mounted.current)return;
-   await refresh();
-   if(!saved)throw new Error('This listing changed elsewhere. Review the latest price and visibility before saving again.');
+   if(!saved){
+    await refreshAfterSave();
+    throw new Error('This listing changed elsewhere. Review the latest price and visibility before saving again.');
+   }
+   setLots(current=>current.map(item=>item.lot_id===lot.lot_id
+    ?{...item,price_paise_per_kg:price,published}
+    :item));
    setNotice('Listing updated.');
+   await refreshAfterSave();
   })
  }
  return <section className="v2-farmer">
@@ -240,7 +251,7 @@ export function FarmerWorkspace({displayName,uid}:{displayName:string;uid:string
   <p>A publication request is still pending for {recovered.details.p_crop} ({recovered.details.p_quantity} kg).</p>
   <button type="button" onClick={resumePublication} disabled={busy}>Resume publication</button>
  </div>:<form onSubmit={publish}><label>Crop name<input name="crop" required maxLength={100}/></label><label>Harvest date<input name="date" type="date" defaultValue={day()} max={day()} required/></label><label>Quantity (kg)<input name="quantity" type="number" min=".001" max="10000" step=".001" required/></label><label>Farmer-declared grade<select name="grade"><option>A</option><option>B</option><option>C</option></select></label><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" required/></label><label>Actual produce photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setPhoto(e.target.files?.[0]??null)} disabled={busy}/></label><label className="checkline"><input type="checkbox" required/>I own this produce and confirm these details are accurate.</label><button disabled={busy}>Publish directly</button></form>}</section>
- {section==='orders'&&<DirectOrders uid={uid} farmer={true}/>}{section==='inventory'&&<section className="panel" ref={inventoryPanel}><h2>My inventory</h2>{inventorySyncDelayed&&<p role="status">Could not check for inventory updates. Use Refresh to try again.</p>}{lots.length===0?<p>No produce published yet.</p>:lots.map(lot=><article className="item inventory-listing" key={lot.lot_id}><ProducePhoto lotId={lot.lot_id} crop={lot.crop} alt={lot.crop+' produce photo'} hasPhoto={!!lot.photo_path} path={lot.photo_path??undefined}/><div><h3>{lot.crop}</h3><p>{money(lot.price_paise_per_kg)}/kg · Declared grade {lot.grade}</p><p>{lot.available_kg} kg available · {lot.reserved_kg} kg reserved · {lot.delivered_kg} kg delivered</p><form key={lot.price_paise_per_kg+":"+lot.published} onSubmit={e=>changeListing(e,lot)}><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" defaultValue={lot.price_paise_per_kg/100} required/></label><label className="checkline"><input type="checkbox" name="published" value="yes" defaultChecked={lot.published}/>Visible in marketplace</label><button disabled={busy}>Save listing</button></form></div></article>)}</section>}
+ {section==='orders'&&<DirectOrders uid={uid} farmer={true}/>}{section==='inventory'&&<section className="panel" ref={inventoryPanel}><h2>My inventory</h2>{inventorySyncDelayed&&<p role="status">Could not check for inventory updates. Use Refresh to try again.</p>}{lots.length===0&&!inventorySyncDelayed?<p>No produce published yet.</p>:lots.map(lot=><article className="item inventory-listing" key={lot.lot_id}><ProducePhoto lotId={lot.lot_id} crop={lot.crop} alt={lot.crop+' produce photo'} hasPhoto={!!lot.photo_path} path={lot.photo_path??undefined}/><div><h3>{lot.crop}</h3><p>{money(lot.price_paise_per_kg)}/kg · Declared grade {lot.grade}</p><p>{lot.available_kg} kg available · {lot.reserved_kg} kg reserved · {lot.delivered_kg} kg delivered</p><form key={lot.price_paise_per_kg+":"+lot.published} onSubmit={e=>changeListing(e,lot)}><label>Price (₹/kg)<input name="price" type="number" min=".01" max="21474836.47" step=".01" defaultValue={lot.price_paise_per_kg/100} required/></label><label className="checkline"><input type="checkbox" name="published" value="yes" defaultChecked={lot.published}/>Visible in marketplace</label><button disabled={busy}>Save listing</button></form></div></article>)}</section>}
  </>}</>}
  </section>
 }
