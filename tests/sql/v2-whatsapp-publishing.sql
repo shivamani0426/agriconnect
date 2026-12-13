@@ -173,15 +173,15 @@ begin
  reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
  assert jsonb_array_length(reply->'list')=7,'Four ratings, next page, order items and main menu must fit';
  assert reply->'list'->4->>'title'='Next page';
- assert reply->'body' not like '%https://%';
+ assert (reply->>'body') not like '%https://%';
  reply:=pg_temp.wa_publish_menu(buyer,'orderitems');
  assert reply->>'body' like 'Order items · #%';
- assert reply->>'body' not like '%'||seventh_crop||'%';
+ assert (reply->>'body') not like ('%'||seventh_crop||'%');
  reply:=pg_temp.wa_publish_menu(buyer,'orderitems','offset','5');
  assert reply->>'body' like '%'||seventh_crop||' · 1 kg · ₹30.00%';
  assert reply->'list' @> '[{"title":"Previous page"}]'::jsonb;
  reply:=pg_temp.wa_publish_menu(buyer,'orderitems','offset','0');
- assert reply->>'body' not like '%'||seventh_crop||'%';
+ assert (reply->>'body') not like ('%'||seventh_crop||'%');
  perform pg_temp.wa_publish_menu(buyer,'order');
 
  -- A rating from the website between taps must not shift the next WhatsApp page.
@@ -234,7 +234,7 @@ begin
   assert split_part(reply->>'body',E'\n',1)='Cutover test farm';
   assert split_part(reply->>'body',E'\n',2) like expected.status||' · ₹%';
   assert reply->>'body' like '%29-11-2026 13:30 IST%';
-  assert reply->>'body' not like '%https://%';
+  assert (reply->>'body') not like '%https://%';
   assert reply->'list' @> jsonb_build_array(jsonb_build_object('title',expected.items));
   reply:=pg_temp.wa_publish_menu(buyer,'orderitems');
   assert reply->>'body' like expected.items||' · #%';
