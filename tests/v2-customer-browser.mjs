@@ -355,13 +355,16 @@ try{
  await arrivedOrder.getByText('Order issue awaiting farmer response: Order not received.').waitFor();
  await arrivedOrder.getByText('Receipt confirmation is paused while this issue is open.',{exact:true}).waitFor();
  assert.equal(await arrivedOrder.getByRole('button',{name:'Confirm receipt',exact:true}).count(),0);
- orders[1].dispute={...orders[1].dispute,status:'responded',resolution:'I can arrange another delivery.'};
+ orders[1].dispute={...orders[1].dispute,status:'responded',resolution:'I can arrange another delivery.',last_activity_at:'2026-11-28T07:00:00Z'};
  await page.clock.fastForward(31_000);
  await arrivedOrder.getByText('Review the farmer’s response and choose how to continue.',{exact:true}).waitFor();
  orders[1].dispute.resolution='I can send a replacement this evening.';
+ orders[1].dispute.last_activity_at='2026-11-28T12:00:00Z';
  await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
  await page.getByRole('alert').filter({hasText:'The response changed'}).waitFor({timeout:5000});
  await arrivedOrder.getByText('Farmer response: I can send a replacement this evening.').waitFor();
+ assert.match(await arrivedOrder.getByText(/Issue updated/).innerText(),/28 Nov 2026, 5:30\s*pm IST/i);
+ assert.equal(await arrivedOrder.getByText(/Latest delivery milestone/).locator('time').getAttribute('datetime'),demoTime);
  assert.equal(orders[1].dispute.status,'responded');
  await arrivedOrder.getByRole('button',{name:'Accept resolution'}).click();
  await arrivedOrder.getByText('Order issue resolved: Order not received.').waitFor();
