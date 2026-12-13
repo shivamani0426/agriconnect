@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const bucket = 'v2-produce-photos';
 const maxBytes = 5 * 1024 * 1024;
@@ -50,6 +51,17 @@ async function storage() {
 }
 
 async function download(request, path, allowMissing = false) {
+  try {
+    return await downloadOnce(request, path, allowMissing);
+  } catch (error) {
+    // Retrying a read is safe after a transport interruption. Content failures still stop the restore.
+    if (!(error instanceof TypeError) && error?.name !== 'TimeoutError') throw error;
+    await delay(250);
+    return downloadOnce(request, path, allowMissing);
+  }
+}
+
+async function downloadOnce(request, path, allowMissing) {
   const response = await request(path);
   if (allowMissing && response.status === 404) return null;
   if (allowMissing && response.status === 400) {
@@ -134,10 +146,17 @@ async function restore(archive) {
   }
   for (const entry of missing) {
     const bytes = await readObject(directory, entry);
-    const response = await request(entry.path, 'POST', bytes, mediaType(entry.path));
+    let uploadStatus;
+    try {
+      uploadStatus = (await request(entry.path, 'POST', bytes, mediaType(entry.path))).status;
+    } catch (error) {
+      if (!(error instanceof TypeError) && error?.name !== 'TimeoutError') throw error;
+      // The destination might have saved the object before the response was lost.
+    }
     const stored = await download(request, entry.path, true);
     if (stored === null || sha256(stored) !== entry.sha256) {
-      throw new Error('Restored photo could not be verified (upload HTTP ' + response.status + ')');
+      const result = uploadStatus === undefined ? 'upload response unavailable' : 'upload HTTP ' + uploadStatus;
+      throw new Error('Restored photo could not be verified (' + result + ')');
     }
   }
   return { total: objects.length, restored: missing.length };

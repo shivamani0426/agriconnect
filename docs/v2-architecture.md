@@ -136,7 +136,8 @@ and keep the archive with its matching database snapshot. [Supabase backup docum
 3. Run `node scripts/produce-photo-recovery.mjs backup photos.txt <archive>`,
    then `node scripts/produce-photo-recovery.mjs verify <archive>`. The
    manifest is written after every object is downloaded. Verification checks
-   each file against its recorded SHA-256 checksum.
+   each file against its recorded SHA-256 checksum. A storage read interrupted
+   by a connection failure gets one automatic retry.
 4. Rehearse in a disposable destination. Apply the application schema and
    restore marketplace records with their original IDs. When preparing a
    logical restore into a new project, let Storage recreate the produce
