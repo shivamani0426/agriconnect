@@ -401,16 +401,16 @@ declare
 begin
  mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
  assert public.v2_wa_prepare(mid,phone,'guide','HI');
- for page in 0..21 loop
+ for page in 0..26 loop
   select * into strict state from private.v2_wa_state where user_id=buyer;
   select i into strict choice from jsonb_array_elements(state.actions) with ordinality rows(a,i)
-   where a->>'act'='orders';
+   where a->>'act'='orders' and (page=0 or a->>'direction'='next');
   mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
   assert public.v2_wa_prepare(mid,phone,'list','ac_menu:'||state.token||':'||choice);
   if page=0 then
    select o.reply into strict reply from private.wa_relay_outbox o where message_hash=mid;
    assert (select count(distinct entry->>'title') from jsonb_array_elements(reply->'list')
-           with ordinality items(entry,n) where n<=5)=5,'Same-farm orders should have distinct visible references';
+           with ordinality items(entry,n) where n<=4)=4,'Same-farm orders should have distinct visible references';
    assert char_length(reply->>'body')<=1024;
    select * into strict state from private.v2_wa_state where user_id=buyer;
    mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
@@ -426,9 +426,16 @@ begin
   end if;
  end loop;
  select * into strict state from private.v2_wa_state where user_id=buyer;
- assert jsonb_array_length(state.actions)=3,'Last WhatsApp page should have both old orders and Home';
- order_index:=1;
- old_order:=(state.actions->0->>'order')::uuid;
+ assert jsonb_array_length(state.actions)=5,'Last WhatsApp page should include Previous page and Home';
+ select i,(a->>'order')::uuid into order_index,old_order
+ from jsonb_array_elements(state.actions) with ordinality rows(a,i)
+ join private.v2_orders o on o.id=(a->>'order')::uuid
+ join private.v2_checkouts c on c.id=o.checkout_id
+ where c.created_at=transaction_timestamp() and exists(
+  select 1 from private.v2_order_lines l where l.order_id=o.id and l.crop='Tomatoes'
+ )
+ order by i limit 1;
+ assert old_order is not null,'Original checkout must remain reachable after paging';
  assert (select created_at=transaction_timestamp() from private.v2_checkouts c
          join private.v2_orders o on o.checkout_id=c.id where o.id=old_order);
  mid:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');

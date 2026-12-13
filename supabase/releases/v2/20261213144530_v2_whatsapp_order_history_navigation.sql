@@ -275,7 +275,7 @@ begin
   if jsonb_array_length(c)>order_page_size then
    x:=c->(order_page_size-1);
    opts:=opts||jsonb_build_array(private.v2_wa_action(l,'nextpage','orders',
-    jsonb_build_object('cursor',jsonb_build_object('before',x->'created_at','after',x->'id'),
+    jsonb_build_object('direction','next','cursor',jsonb_build_object('before',x->'created_at','after',x->'id'),
      'earlier',earlier_cursors||jsonb_build_array(order_cursor))));
   end if;
   if jsonb_array_length(earlier_cursors)>0 then
