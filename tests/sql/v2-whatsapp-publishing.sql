@@ -146,6 +146,7 @@ declare
  first_line uuid;
  sixth_line uuid;
  seventh_line uuid;
+ seventh_crop text;
  reply jsonb;
 begin
  select * into strict seller from private.v2_sellers where display_name='Cutover test farm';
@@ -165,18 +166,28 @@ begin
  select order_key,lots.id,lots.crop,'A',seller.display_name,1,3000,3000 from lots;
  select id into strict first_line from private.v2_order_lines where order_id=order_key order by id limit 1;
  select id into strict sixth_line from private.v2_order_lines where order_id=order_key order by id offset 5 limit 1;
- select id into strict seventh_line from private.v2_order_lines where order_id=order_key order by id offset 6 limit 1;
+ select id,crop into strict seventh_line,seventh_crop from private.v2_order_lines where order_id=order_key order by id offset 6 limit 1;
 
  perform pg_temp.wa_publish_message(buyer,'guide','HI');
  perform pg_temp.wa_publish_menu(buyer,'orders');
  reply:=pg_temp.wa_publish_menu(buyer,'order','order',order_key::text);
- assert jsonb_array_length(reply->'list')=7,'Five ratings, next page and main menu must fit';
- assert reply->'list'->5->>'title'='Next page';
+ assert jsonb_array_length(reply->'list')=7,'Four ratings, next page, order items and main menu must fit';
+ assert reply->'list'->4->>'title'='Next page';
+ assert (reply->>'body') not like '%https://%';
+ reply:=pg_temp.wa_publish_menu(buyer,'orderitems');
+ assert reply->>'body' like 'Order items · #%';
+ assert (reply->>'body') not like ('%'||seventh_crop||'%');
+ reply:=pg_temp.wa_publish_menu(buyer,'orderitems','offset','5');
+ assert reply->>'body' like '%'||seventh_crop||' · 1 kg · ₹30.00%';
+ assert reply->'list' @> '[{"title":"Previous page"}]'::jsonb;
+ reply:=pg_temp.wa_publish_menu(buyer,'orderitems','offset','0');
+ assert (reply->>'body') not like ('%'||seventh_crop||'%');
+ perform pg_temp.wa_publish_menu(buyer,'order');
 
  -- A rating from the website between taps must not shift the next WhatsApp page.
  insert into private.v2_reviews(line_id,stars) values(first_line,4);
  reply:=pg_temp.wa_publish_menu(buyer,'reviewpage');
- assert jsonb_array_length(reply->'list')=3,'Both remaining items and a back action must fit';
+ assert jsonb_array_length(reply->'list')=4,'Three remaining items and a back action must fit';
  reply:=pg_temp.wa_publish_menu(buyer,'reviewchoose','line',sixth_line::text);
  assert reply->>'body' like 'Rate produce · Rating crop %';
  reply:=pg_temp.wa_publish_menu(buyer,'rating','stars','5');
@@ -206,11 +217,11 @@ begin
 
  for expected in
   select * from (values
-   ('en','Delivered','Delivered','Pending','Stock, price or order changed','Main menu'),
-   ('kn','ವಿತರಿಸಲಾಗಿದೆ','ವಿತರಿಸಿದ ಆರ್ಡರ್‌ಗಳು','ಬಾಕಿ ಆರ್ಡರ್‌ಗಳು','ದಾಸ್ತಾನು, ಬೆಲೆ ಅಥವಾ ಆರ್ಡರ್ ಬದಲಾಗಿದೆ','ಮುಖ್ಯ ಮೆನು'),
-   ('te','అందించారు','అందించిన ఆర్డర్లు','పెండింగ్ ఆర్డర్లు','స్టాక్, ధర లేదా ఆర్డర్ మారింది','ప్రధాన మెను'),
-   ('hi','पहुँचा दिया','पहुँचाए गए ऑर्डर','लंबित ऑर्डर','स्टॉक, कीमत या ऑर्डर बदल गया है','मुख्य मेनू')
-  ) messages(lang,status,delivered,pending,changed,home)
+   ('en','Delivered','Delivered','Pending','Stock, price or order changed','Main menu','Order items'),
+   ('kn','ವಿತರಿಸಲಾಗಿದೆ','ವಿತರಿಸಿದ ಆರ್ಡರ್‌ಗಳು','ಬಾಕಿ ಆರ್ಡರ್‌ಗಳು','ದಾಸ್ತಾನು, ಬೆಲೆ ಅಥವಾ ಆರ್ಡರ್ ಬದಲಾಗಿದೆ','ಮುಖ್ಯ ಮೆನು','ಆರ್ಡರ್ ವಸ್ತುಗಳು'),
+   ('te','అందించారు','అందించిన ఆర్డర్లు','పెండింగ్ ఆర్డర్లు','స్టాక్, ధర లేదా ఆర్డర్ మారింది','ప్రధాన మెను','ఆర్డర్ వస్తువులు'),
+   ('hi','पहुँचा दिया','पहुँचाए गए ऑर्डर','लंबित ऑर्डर','स्टॉक, कीमत या ऑर्डर बदल गया है','मुख्य मेनू','ऑर्डर के आइटम')
+  ) messages(lang,status,delivered,pending,changed,home,items)
  loop
   perform pg_temp.wa_publish_message(buyer,'guide','HI');
   perform pg_temp.wa_publish_menu(buyer,'language');
@@ -223,7 +234,11 @@ begin
   assert split_part(reply->>'body',E'\n',1)='Cutover test farm';
   assert split_part(reply->>'body',E'\n',2) like expected.status||' · ₹%';
   assert reply->>'body' like '%29-11-2026 13:30 IST%';
-  assert reply->>'body' like '%https://agriconnect-q7c2.onrender.com/%','A long order should link to the full order history';
+  assert (reply->>'body') not like '%https://%';
+  assert reply->'list' @> jsonb_build_array(jsonb_build_object('title',expected.items));
+  reply:=pg_temp.wa_publish_menu(buyer,'orderitems');
+  assert reply->>'body' like expected.items||' · #%';
+  perform pg_temp.wa_publish_menu(buyer,'order');
 
   perform pg_temp.wa_publish_menu(buyer,'menu');
   perform pg_temp.wa_publish_menu(buyer,'browse');
@@ -243,6 +258,11 @@ begin
   reply:=pg_temp.wa_publish_menu(farmer,'earnings');
   assert split_part(reply->>'body',E'\n',2) like expected.delivered||' ₹%';
   assert split_part(reply->>'body',E'\n',3) like expected.pending||' ₹%';
+  perform pg_temp.wa_publish_menu(farmer,'menu');
+  perform pg_temp.wa_publish_menu(farmer,'orders');
+  perform pg_temp.wa_publish_menu(farmer,'order','order',order_key::text);
+  reply:=pg_temp.wa_publish_menu(farmer,'orderitems');
+  assert reply->>'body' like expected.items||' · #%';
  end loop;
 end
 $$;
