@@ -95,7 +95,7 @@ database-only release can be newer than the Render commit.
 | Farmer and Customer dashboards, sign-in entry points, mobile layout, and installation | Live browser smoke plus dashboard browser suites. Chromium installability and offline fallback were exercised on the hosted build. |
 | Publication, private photo access, checkout, order support, ratings, and inventory restoration | Disposable database checks and dashboard browser suites. A hosted database rehearsal verified checkout across two farms, all six recorded order milestones, issue resolution, and cancellation. It rolled back all test records. |
 | Recovery and concurrency | The Commerce workflow restores a populated test database and races web and WhatsApp checkout against the restored stock. The photo recovery tool is tested against a disposable Storage API fixture. Provider settings are recovered separately. |
-| WhatsApp menu and order handling | The relay workflow verifies transport and order logic in fixtures. The hosted handler prepared the updated order menu and details in a rolled-back transaction. Earlier handset delivery is confirmed. The scenarios below still need a handset run for the updated release. |
+| WhatsApp menu and order handling | Commerce runs one shared web and WhatsApp journey from seller setup and photo publication through checkout, order support, receipt, and rating. The relay workflow verifies transport separately. Earlier handset delivery is confirmed. The scenarios below still need a handset run for the updated release. |
 
 ### WhatsApp handset acceptance
 
@@ -109,13 +109,14 @@ website. Use synthetic crop names and a demo delivery address.
    produce**. Send a JPG or PNG with the crop details in the caption. Check
    the preview, confirm once, and verify that the website shows one listing
    with the right photo, price, and stock.
-3. From a linked Customer account, open that listing and check the photo
-   preview. Type a fractional weight such as `1.5` from the quantity screen.
-   Compare the chat cart with the website cart before confirming a demo order.
-4. Verify that the farmer receives an order with the same reference on web and
-   WhatsApp. Advance it through arrival, then confirm receipt as the customer.
-   Compare the latest WhatsApp milestone time with the website timeline and
-   verify the customer can rate the delivered produce.
+3. From a linked Customer account, use **Find produce**, open the listing, and
+   check the photo. Type a fractional weight such as `1.5` from the quantity
+   screen. Compare the chat cart with the website before confirming. Open an
+   order reference from the WhatsApp receipt and verify the demo total.
+4. Open the same reference as the farmer and advance the order through arrival.
+   Compare the recorded **Delivery timeline** times on web and WhatsApp.
+   From the Customer account, file a test issue, check the farmer's reply,
+   accept it, confirm receipt, and submit a rating.
 
 Record the release, date, role, scenario, and result. Keep phone numbers and
 linking codes out of the record. Receipt of the greeting alone verifies the
