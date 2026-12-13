@@ -85,7 +85,11 @@ try{
    if(attempts.length<=2)return route.abort('failed');
    return send(lid);
   }
-  if(p.endsWith('/rpc/v2_set_listing')){const b=req.postDataJSON();assert.equal(b.p_id,lid);lots[0].price_paise_per_kg=b.p_price;lots[0].published=b.p_published;return send(null)}
+  if(p.endsWith('/rpc/v2_save_listing')){
+   const b=req.postDataJSON();assert.equal(b.p_id,lid);
+   if(b.p_old_price!==lots[0].price_paise_per_kg||b.p_old_published!==lots[0].published)return send(false);
+   lots[0].price_paise_per_kg=b.p_price;lots[0].published=b.p_published;return send(true);
+  }
   legacyCalls.push(p);return send([]);
  });
  await page.goto(origin);
@@ -150,6 +154,13 @@ try{
  const inventoryPhoto=inventory.getByRole('img',{name:'Tomatoes produce photo'});
  await inventoryPhoto.scrollIntoViewIfNeeded();
  await page.waitForFunction(()=>document.querySelector('img[alt="Tomatoes produce photo"]')?.naturalWidth>0);
+ // WhatsApp hides the crop and changes the price while the web form is open.
+ await inventory.getByLabel('Price (₹/kg)').fill('31');
+ Object.assign(lots[0],{price_paise_per_kg:3350,published:false});
+ await inventory.getByRole('button',{name:'Save listing'}).click();
+ await page.getByText(/This listing changed elsewhere/).waitFor({timeout:5000});
+ assert.equal(await inventory.getByLabel('Price (₹/kg)').inputValue(),'33.5');
+ assert.equal(await inventory.getByLabel('Visible in marketplace').isChecked(),false);
  await inventory.getByLabel('Price (₹/kg)').fill('32');
  await inventory.getByLabel('Visible in marketplace').uncheck();
  await inventory.getByRole('button',{name:'Save listing'}).click();

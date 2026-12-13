@@ -50,6 +50,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261213045359_v2_whatsapp_crop_photo_preview.sql
 \ir ../../supabase/releases/v2/20261213050250_v2_whatsapp_checkout_receipt.sql
 \ir ../../supabase/releases/v2/20261213113132_v2_whatsapp_cart_conflicts.sql
+\ir ../../supabase/releases/v2/20261213115700_v2_save_listing.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
@@ -159,7 +160,17 @@ select public.v2_publish_lot('Tomatoes', 'A', current_date, 3000, 3, gen_random_
 select set_config('request.jwt.claim.sub', '08110000-0000-4000-8000-000000000004', true);
 select public.v2_register_seller('River farm');
 select public.v2_publish_lot('Tomatoes', 'B', current_date, 3000, 3, gen_random_uuid());
-select public.v2_set_listing(public.v2_publish_lot('Private carrots', 'B', current_date, 3000, 3, gen_random_uuid()), 3000, false);
+do $$
+declare lot uuid:=public.v2_publish_lot('Private carrots', 'B', current_date, 3000, 3, gen_random_uuid());
+begin
+ assert public.v2_save_listing(lot,3200,false,3000,true);
+ assert not public.v2_save_listing(lot,3100,true,3000,false),'Stale price overwritten';
+ assert not public.v2_save_listing(lot,3100,true,3200,true),'Hidden crop republished';
+ perform set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000002',true);
+ assert not public.v2_save_listing(lot,3100,true,3200,false),'Other farmer edited crop';
+ perform set_config('request.jwt.claim.sub','08110000-0000-4000-8000-000000000004',true);
+ assert public.v2_save_listing(lot,3000,false,3200,false);
+end $$;
 select set_config('request.jwt.claim.sub', '08110000-0000-4000-8000-000000000003', true);
 
 do $$
