@@ -11,6 +11,7 @@ declare
  rev bigint;
  reply jsonb;
  page_one jsonb;
+ page_two jsonb;
  menu_id text;
  item_id uuid;
 begin
@@ -89,11 +90,27 @@ begin
  reply:=pg_temp.wa_publish_message(buyer,'list',menu_id);
  assert jsonb_array_length(reply->'list')=7,'Keep all cart controls inside the supported action limit';
  assert reply->'list' @> '[{"title":"Checkout"},{"title":"Next page"},{"title":"Previous page"}]'::jsonb;
+ page_two:=reply;
+ reply:=pg_temp.wa_publish_message(buyer,'list',reply->'list'->0->>'id');
+ reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ select row->>'id' into strict menu_id from jsonb_array_elements(reply->'list') row
+ where row->>'title'='Go back';
+ reply:=pg_temp.wa_publish_message(buyer,'list',menu_id);
+ assert reply->>'body'=page_two->>'body','Go back from an item must preserve its cart page';
+
+ reply:=pg_temp.wa_publish_message(buyer,'list',reply->'list'->0->>'id');
+ reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->0->>'id');
+ reply:=pg_temp.wa_publish_message(buyer,'guide','2');
+ assert reply->'list' @> '[{"title":"Previous page"}]'::jsonb,'A quantity update must preserve the cart page';
+ assert reply->>'body' like '%2 kg%';
+ reply:=pg_temp.wa_publish_message(buyer,'list',reply->'list'->0->>'id');
+ reply:=pg_temp.wa_publish_message(buyer,'button',reply->'buttons'->1->>'id');
+ assert reply->'list' @> '[{"title":"Previous page"}]'::jsonb,'A removal must preserve the cart page';
  select row->>'id' into strict menu_id from jsonb_array_elements(reply->'list') row
  where row->>'title'='Previous page';
  reply:=pg_temp.wa_publish_message(buyer,'list',menu_id);
- assert reply->>'body'=page_one->>'body','Previous page must return to the first cart page';
- assert (select count(*) from private.v2_cart_lines where customer_id=fixture_buyer)=7;
+ assert reply->'list'->0->>'title'=page_one->'list'->0->>'title','Previous page must return to the first cart page';
+ assert (select count(*) from private.v2_cart_lines where customer_id=fixture_buyer)=6;
 end
 $$;
 

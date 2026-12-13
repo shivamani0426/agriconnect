@@ -57,6 +57,7 @@ end $$;
 \ir ../../supabase/releases/v2/20261213143530_v2_harvest_calendar.sql
 \ir ../../supabase/releases/v2/20261213144530_v2_whatsapp_order_history_navigation.sql
 \ir ../../supabase/releases/v2/20261213145100_v2_order_issue_activity_time.sql
+\ir ../../supabase/releases/v2/20261213145600_v2_whatsapp_cart_page_context.sql
 
 savepoint legacy_role_onboarding;
 set local role authenticated;
