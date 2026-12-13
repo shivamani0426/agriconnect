@@ -71,6 +71,7 @@ async function signProducePhoto(path:unknown){
  if(root.protocol!=='https:')return null;
  const object='/object/sign/v2-produce-photos/'+path;
  const r=await fetch(root.origin+'/storage/v1'+object,{method:'POST',headers:dbHeaders(),body:JSON.stringify({expiresIn:120}),signal:AbortSignal.timeout(5000),redirect:'error'});
+ if(r.status>=500)throw new Error('Photo signing temporarily unavailable');
  if(!r.ok)return null;
  const data=await r.json();if(typeof data?.signedURL!=='string')return null;
  const signed=new URL('/storage/v1'+data.signedURL,root.origin);

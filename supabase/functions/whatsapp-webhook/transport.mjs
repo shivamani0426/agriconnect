@@ -70,12 +70,22 @@ export function createRelay({env,rpc,fetcher=fetch,now=()=>Date.now(),report=()=
   const start=now();
   // Recheck flags and allowlist on every attempt; never use a recipient from a stored arbitrary payload.
   let imageLink=null;
-  if(env('WA_DIRECT_MARKET_ENABLED')==='true'){
-   try{
-    if(q.reply?.photo_draft)imageLink=await resolveDraftPhoto(phone,q.reply.photo_draft);
-    else if(q.reply?.photo_lot)imageLink=await resolvePhoto(phone,q.reply.photo_lot);
-   }catch{report('wa_direct_photo_unavailable')}
+  const draft=q.reply?.photo_draft;
+  const lot=q.reply?.photo_lot;
+  if(draft||lot){
+   // Retry photo resolution before sending. Never repeat an ambiguous provider send.
+   for(let attempt=0;attempt<2;attempt++){
+    if(!canSend(phone)||env('WA_DIRECT_MARKET_ENABLED')!=='true')break;
+    try{
+     imageLink=draft?await resolveDraftPhoto(phone,draft):await resolvePhoto(phone,lot);
+     break; // A missing or inaccessible photo remains a text-only reply.
+    }catch{
+     if(attempt===1)report('wa_direct_photo_unavailable');
+     else await new Promise(resolve=>setTimeout(resolve,200));
+    }
+   }
   }
+  if(env('WA_DIRECT_MARKET_ENABLED')!=='true')imageLink=null;
   const current=resolveSender(env);
   const result=canSend(phone)&&current?.phoneId===sender.phoneId&&current?.wabaId===sender.wabaId?await sendOnce({token:env('WA_ACCESS_TOKEN'),phoneId:sender.phoneId,to:phone,reply:q.reply,imageLink,fetcher,report}):{state:'rejected'};
   const elapsed=Math.min(120000,Math.max(0,Math.round(now()-start)));

@@ -88,6 +88,48 @@ test('crop details render a private photo inside the WhatsApp message',async()=>
  });
  assert.equal(await relay.process(phone,job.id),true);
 });
+test('an interrupted photo lookup can recover without sending the reply twice',async()=>{
+ const imageLink='https://storage.example.invalid/sign/crop.jpg?token=test';
+ const job={id:'a'.repeat(64),attempt:1,reply:{...button,photo_lot:uuid}};
+ let photoLookups=0;
+ let sends=0;
+ const relay=createRelay({
+  env:key=>key==='WA_DIRECT_MARKET_ENABLED'?'true':env(key),
+  rpc:async name=>name==='wa_relay_take'?job:null,
+  resolvePhoto:async()=>{
+   if(++photoLookups===1)throw new TypeError('Temporary Storage connection failure');
+   return imageLink;
+  },
+  fetcher:async(_url,opts)=>{
+   sends++;
+   assert.equal(JSON.parse(opts.body).interactive.header?.image.link,imageLink);
+   return Response.json({messages:[{id:'wamid.crop'}]});
+  }
+ });
+ assert.equal(await relay.process(phone,job.id),true);
+ assert.equal(photoLookups,2);
+ assert.equal(sends,1);
+});
+
+test('an unavailable crop photo is not retried and the controls still arrive',async()=>{
+ let photoLookups=0;
+ let message;
+ const job={id:'a'.repeat(64),attempt:1,reply:{...button,photo_lot:uuid}};
+ const relay=createRelay({
+  env:key=>key==='WA_DIRECT_MARKET_ENABLED'?'true':env(key),
+  rpc:async name=>name==='wa_relay_take'?job:null,
+  resolvePhoto:async()=>{photoLookups++;return null;},
+  fetcher:async(_url,opts)=>{
+   message=JSON.parse(opts.body);
+   return Response.json({messages:[{id:'wamid.crop'}]});
+  }
+ });
+ await relay.process(phone,job.id);
+ assert.equal(photoLookups,1);
+ assert.equal(message.interactive.header,undefined);
+ assert.equal(message.interactive.action.buttons.length,button.buttons.length);
+});
+
 test('a farmer publication preview resolves the draft photo for its recipient',async()=>{
  const id='d'.repeat(64);
  const imageLink='https://storage.example.invalid/sign/draft.jpg?token=test';
